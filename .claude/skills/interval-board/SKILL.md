@@ -48,6 +48,15 @@ This skill is how weeks get on, how the reader is fixed when a site changes, and
 > `planWindow`, `nextCursor`) and its tests hold the numbers. The permission is still a member's tap, nothing
 > on a timer.
 
+> **9 Nov 2026, by the week (Victor, via the coordinator):** *"Interval is better always check by the week when clicking to check. If you do
+> the whole month in 1 shot not everything comes out."* A tap's range is now searched **one seven-day window at a time** (`run()` in
+> `interval-scan.mjs`, `byWeek`, default on): the form gets that week's two dates, and a resort that still showed a full page inside the
+> week is searched again for the rest of THAT week. Nothing about the limits moved: it is still one scan against the 30-minute and 10-an-hour
+> caps, one sign-in, **at most five searches** (`SCAN.maxSearches`), so one scan reads five weeks and says so (`covers.to`); a default
+> two-month window (nine weeks) is not read to the end by one scan, and a tap that reaches beyond what was read is not served from it. A week
+> that fails keeps the weeks before it (`afterFailure`), and the page at the failure goes to the private `.interval-last-failure.json`.
+> The by-hand `--interval-read` stays ONE search of the whole range (`byWeek: false`).
+
 **Never build, restore, or schedule automated sign-in to Interval or RedWeek. Never work around
 bot management. A block, a challenge, a 403 or a robots.txt disallow is a full stop — not a puzzle.**
 

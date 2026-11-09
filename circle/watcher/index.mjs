@@ -497,7 +497,7 @@ async function intervalRead() {
   }
   if (!circle) { log('Interval read: no CIRCLE_URL set — nothing to post to.'); return; }
   const catalog = new Map((await circle.stays()).map((r) => [r.id, r]));
-  const r = await scannerFor({ armed: () => true, canSignIn: false, maxSearches: 1 }).aruba(catalog);
+  const r = await scannerFor({ armed: () => true, canSignIn: false, maxSearches: 1, byWeek: false }).aruba(catalog);
   log(`Interval read: ${r.ran ? `${r.rows} Aruba weeks read, ${r.posted} new on the board, ${r.refreshed} last-seen clocks moved${r.unplaced ? `, ${r.unplaced} at places not in the catalog` : ''}` : `nothing read — ${r.why}`}`);
 }
 

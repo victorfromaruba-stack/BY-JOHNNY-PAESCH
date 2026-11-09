@@ -366,7 +366,7 @@ const e2e = { skip: ENGINE ? false : 'no Playwright browser is downloaded here' 
 if (ENGINE) console.log(`# browser for the stand-in Interval: ${ENGINE}`);
 
 const WORLD_CFG = { onlyOurStays: true, mustBeatOurs: true, beatBy: 0.15, maxPerResortMonth: 3, pointsPerUsd: 100, maxPlausibleNightly: 1500 };
-const OLD = iso(T0 - hour(24 * 32));                  // the newest Interval week the stand-in Circle holds is 32 days old
+const OLD = iso(Date.now() - hour(24 * 32));            // the newest Interval week the stand-in Circle holds is 32 days old (the world's clock is the real one, so this is relative too)
 
 /** One watcher, wired the way index.mjs wires it, with every outside thing a stand-in. */
 async function world({ mode = 'ok', armed = true, quiet = false, seen = true } = {}) {
@@ -425,8 +425,8 @@ test('ONE TAP -> ONE SCAN; a second tap inside 30 minutes is served from it; a t
     assert.equal(row1.scan.ran, true);
     assert.equal(row1.scan.covered, true);
     assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 1, 'one sign-in');
-    assert.equal(w.ivHits(/POST \/web\/cs\?a=1001/), 2, 'the Radisson showed a full page of three, so the scan searched once more for later dates — one scan, two searches');
-    assert.equal(w.iv.S.searches.length, 2);
+    assert.equal(w.ivHits(/POST \/web\/cs\?a=1001/), SCAN.maxSearches, 'no dates were sent, so the default two months were read one week at a time, and one scan reads five of them — one scan, five searches');
+    assert.equal(w.iv.S.searches.length, SCAN.maxSearches);
     assert.deepEqual(w.iv.S.searches[0].searchType, 'ResortSearch');
     assert.equal(w.iv.S.searches[0].searchCriteria, 'RBK', 'it asked for the one resort, by its code');
     assert.equal(w.iv.S.logins[0].j_username, 'stub-user');
@@ -449,21 +449,27 @@ test('ONE TAP -> ONE SCAN; a second tap inside 30 minutes is served from it; a t
     assert.equal(w.nudges().length, 0, 'Interval was just read: no nudge to go and look');
     const hitsAfterFirst = w.iv.S.hits.length;
 
-    // 2. Five minutes later another member opens it: no request to Interval at all.
-    const [row2] = await w.tap(RBK, min(5));
+    // 2. Five minutes later another member opens it, looking for the next three weeks: inside what the scan read, so no request to Interval at all.
+    const { ymd } = dayHelpers(w);
+    const [row2] = await w.tap(RBK, min(5), { from: ymd(0), to: ymd(20) });
     assert.equal(row2.scan.ran, false);
     assert.equal(row2.scan.covered, true);
     assert.match(row2.scan.why, /scanned 5 min ago — served from that scan/);
     assert.equal(w.iv.S.hits.length, hitsAfterFirst, 'the stub saw nothing');
     assert.equal(w.sb.S.posts.length, 2);
     assert.equal(w.nudges().length, 0);
+    // 2b. A member who wants the whole default two months asks for more than one scan reads (five weeks): not served from it, and still no request.
+    const [row2b] = await w.tap(RBK, min(1));
+    assert.deepEqual([row2b.scan.ran, row2b.scan.covered], [false, false]);
+    assert.match(row2b.scan.why, /reaches beyond that — not asking Interval again before 30 minutes are up/);
+    assert.equal(w.iv.S.hits.length, hitsAfterFirst, 'the stub saw nothing');
 
     // 3. Thirty-one minutes after the first: scanned again, on the SAVED session — no sign-in.
     const [row3] = await w.tap(RBK, min(26));
     assert.equal(row3.scan.ran, true);
     assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 1, 'still one sign-in: the session was reused');
     assert.equal(w.ivHits(/GET \/web\/my\/auth\/loginPage/), 1, 'and the login page was not even opened again');
-    assert.equal(w.ivHits(/POST \/web\/cs\?a=1001/), 4, 'and the second scan made its own two searches');
+    assert.equal(w.ivHits(/POST \/web\/cs\?a=1001/), 2 * SCAN.maxSearches, 'and the second scan made its own five searches');
     assert.equal(row3.scan.posted, 0, 'nothing new to post');
     assert.equal(w.sb.S.posts.length, 2, 'the same weeks are not posted twice');
     assert.equal(row3.scan.refreshed, 2, 'but the two on the board had their last-seen clocks moved');
@@ -675,7 +681,7 @@ test('THE STAYS LIST: one Getaways search for Aruba, the weeks at places the Cir
     const r = await w.scanner.aruba(catalog);
     assert.equal(r.ran, true);
     assert.equal(r.covered, true);
-    assert.equal(w.iv.S.searches.length, 2, 'one search for the whole island, and one more for later dates because resorts showed a full page — one scan');
+    assert.equal(w.iv.S.searches.length, SCAN.maxSearches, 'the island, one week at a time: five searches (the most one scan makes) — one scan');
     assert.equal(w.iv.S.searches[0].searchType, 'CitySearch', '"Single Destination", as the form comes');
     assert.equal(w.iv.S.searches[0].searchCriteria, 'Aruba, ANT');
     assert.equal(r.rows, 15, 'the fifteen Aruba weeks on the page — not the twelve under "areas surrounding Aruba"');
@@ -690,10 +696,11 @@ test('THE STAYS LIST: one Getaways search for Aruba, the weeks at places the Cir
     assert.doesNotMatch(w.sb.S.posts.map((p) => p.p_title).join('|'), /Cancun|Fives/);
     // Ten members opening the list is one read: the second is served from it.
     w.clock.t += min(3);
-    const again = await w.scanner.aruba(catalog);
+    const { ymd: ymdW } = dayHelpers(w);
+    const again = await w.scanner.aruba(catalog, { from: ymdW(0), to: ymdW(20) });       // the next three weeks: inside what the one scan read
     assert.deepEqual([again.ran, again.covered], [false, true]);
     assert.match(again.why, /scanned 3 min ago — served from that scan/);
-    assert.equal(w.iv.S.searches.length, 2, 'and asked Interval nothing more');
+    assert.equal(w.iv.S.searches.length, SCAN.maxSearches, 'and asked Interval nothing more');
   } finally { w.close(); }
 });
 
@@ -779,38 +786,83 @@ const RBK_NAME = 'Radisson Blu Aruba';
 const RBK_P1 = gw([['RBK', RBK_NAME, [['Nov 01 2026', 'Nov 08 2026', '1,500.00'], ['Nov 08 2026', 'Nov 15 2026', '1,520.00'], ['Nov 15 2026', 'Nov 22 2026', '1,540.00']]]]);
 const RBK_P2 = gw([['RBK', RBK_NAME, [['Nov 15 2026', 'Nov 22 2026', '1,540.00'], ['Nov 22 2026', 'Nov 29 2026', '1,560.00']]]]);
 
-test('A TAP WITH DATES: the Getaways form gets those dates, and a resort that showed a full page is searched again from where it ended — one scan, two searches, one sign-in', e2e, async () => {
+// 9 Nov 2026, Victor: "Interval is better always check by the week when clicking to check. If you do the whole month in 1 shot not everything
+// comes out." Interval shows at most three rows a resort a page, so a month in one search is cut off early. A tap's range is now searched
+// one seven-day window at a time. Dates below come from the test clock, so these tests cannot rot.
+const mdyOf = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
+const dayHelpers = (w) => { const at = (n) => w.clock.t + n * 864e5, ymd = (n) => new Date(at(n)).toISOString().slice(0, 10); return { at, ymd, us: (n) => `${ymd(n).slice(5, 7)}/${ymd(n).slice(8, 10)}/${ymd(n).slice(0, 4)}`, row: (n, price) => [mdyOf(at(n)), mdyOf(at(n + 7)), price] }; };
+
+test('A TAP WITH DATES IS READ ONE WEEK AT A TIME: a search per seven days across the range, each typed into the form as that week; one scan, one sign-in, every week on the board', e2e, async () => {
   const w = await world();
-  w.iv.S.pages = [RBK_P1, RBK_P2];
+  const { ymd, us, row } = dayHelpers(w);
+  w.iv.S.pages = [10, 17, 24].map((d, k) => gw([['RBK', RBK_NAME, [row(d, `${1500 + k}.00`)]]]));
   try {
-    const t0 = w.clock.t;
-    const row1 = (await w.tap(RBK, 0, { from: '2026-11-01', to: '2026-12-15' }))[0];
-    assert.equal(row1.scan.ran, true, row1.scan.why);
-    assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 1, 'one sign-in');
-    assert.equal(w.iv.S.searches.length, 2, 'two searches in the one scan');
-    assert.deepEqual([w.iv.S.searches[0].fromDate, w.iv.S.searches[0].toDate], ['11/01/2026', '12/15/2026'], 'the member\'s dates, typed the way the form takes them');
-    assert.deepEqual([w.iv.S.searches[1].fromDate, w.iv.S.searches[1].toDate], ['11/15/2026', '12/15/2026'], 'then from the check-in date the full page ended on');
+    const r1 = (await w.tap(RBK, 0, { from: ymd(10), to: ymd(30) }))[0];
+    assert.equal(r1.scan.ran, true, r1.scan.why);
+    assert.deepEqual(w.iv.S.searches.map((s) => [s.fromDate, s.toDate]), [[us(10), us(16)], [us(17), us(23)], [us(24), us(30)]], 'one search a week, the last cut at the end of the range');
     assert.ok(w.iv.S.searches.every((s) => s.searchType === 'ResortSearch' && s.searchCriteria === 'RBK'));
-    // Every week from both pages reached the board, through post_deal, once: 15 Nov was on both pages.
-    assert.deepEqual(w.sb.S.posts.map((p) => p.p_from).sort(), ['2026-11-01', '2026-11-08', '2026-11-15', '2026-11-22']);
-    assert.equal(row1.scan.posted, 4);
-    assert.deepEqual(row1.scan.window, { from: '2026-11-01', to: '2026-12-15' });
-    assert.ok(w.lines.some((l) => /searching RBK for 2026-11-01 to 2026-12-15$/.test(l)));
-    assert.ok(w.lines.some((l) => /may be more weeks — searching again from 2026-11-15/.test(l)));
-    // What the scan covered is written down, and a tap for dates inside it is served from it.
+    assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 1, 'one sign-in');
+    assert.deepEqual(w.sb.S.posts.map((p) => p.p_from).sort(), [ymd(10), ymd(17), ymd(24)], 'every week reached the board');
+    assert.equal(r1.scan.posted, 3);
     const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
-    assert.deepEqual(st.last.RBK.covers, { from: '2026-11-01', to: '2026-12-15' });
-    assert.equal(st.last.RBK.searches, 2);
-    const inside = (await w.tap(RBK, min(5), { from: '2026-11-10', to: '2026-12-01' }))[0];
-    assert.deepEqual([inside.scan.ran, inside.scan.covered], [false, true], 'dates inside what was searched: served from the scan');
-    // Dates that reach beyond it are NOT covered by it, and Interval is not asked again inside the 30 minutes.
+    assert.deepEqual(st.last.RBK.covers, { from: ymd(10), to: ymd(30) });
+    assert.equal(st.last.RBK.searches, 3);
+    assert.equal(st.scanLog.length, 1, 'still ONE scan against the caps');
+    assert.ok(w.lines.some((l) => /one week at a time/.test(l)));
+    // dates inside what was read are served from it, and nothing asks Interval again
     const hits = w.iv.S.hits.length;
-    const beyond = (await w.tap(RBK, min(5), { from: '2026-11-10', to: '2027-02-01' }))[0];
-    assert.deepEqual([beyond.scan.ran, beyond.scan.covered], [false, false]);
-    assert.match(beyond.scan.why, /scanned 10 min ago for 2026-11-01 to 2026-12-15; 2026-11-10 to 2027-02-01 reaches beyond that — not asking Interval again before 30 minutes are up/);
+    const inside = (await w.tap(RBK, min(5), { from: ymd(12), to: ymd(20) }))[0];
+    assert.deepEqual([inside.scan.ran, inside.scan.covered], [false, true]);
     assert.equal(w.iv.S.hits.length, hits, 'not one request');
-    assert.equal(w.nudges().length, 1, 'and so the Grab nudge fires for that tap, as it always does when Interval was not read for it');
-    void t0;
+  } finally { w.close(); }
+});
+
+test('a resort cut off MID-WEEK (a full page that ends before the week does) is searched again for the rest of that same week, then the next week follows', e2e, async () => {
+  const w = await world();
+  const { ymd, us, row } = dayHelpers(w);
+  // week 1 = days 10..16. Three consecutive check-ins fill the page (days 10, 11, 12), so the rest of the week (from day 12) is asked for.
+  w.iv.S.pages = [
+    gw([['RBK', RBK_NAME, [row(10, '1,500.00'), row(11, '1,510.00'), row(12, '1,520.00')]]]),
+    gw([['RBK', RBK_NAME, [row(12, '1,520.00'), row(15, '1,550.00')]]]),
+    gw([['RBK', RBK_NAME, [row(17, '1,600.00')]]]),
+  ];
+  try {
+    const r1 = (await w.tap(RBK, 0, { from: ymd(10), to: ymd(23) }))[0];
+    assert.equal(r1.scan.ran, true, r1.scan.why);
+    assert.deepEqual(w.iv.S.searches.map((s) => [s.fromDate, s.toDate]), [[us(10), us(16)], [us(12), us(16)], [us(17), us(23)]], 'the rest of week one, still ending on its last day; then week two');
+    assert.deepEqual(w.sb.S.posts.map((p) => p.p_from).sort(), [ymd(10), ymd(11), ymd(12), ymd(15), ymd(17)]);
+    assert.ok(w.lines.some((l) => new RegExp(`searching again from ${ymd(12)}`).test(l)));
+  } finally { w.close(); }
+});
+
+test('a LATER WEEK that fails keeps the weeks before it: they are posted, covered only to the end of the last whole week, and the page at the failure is written down', e2e, async () => {
+  const w = await world();
+  const { ymd, row } = dayHelpers(w);
+  const P1 = gw([['RBK', RBK_NAME, [row(10, '1,500.00')]]]);
+  // week two comes back fine, but the page it is on has no search form, so the third week cannot be asked for.
+  const P2 = gw([['RBK', RBK_NAME, [row(17, '1,520.00')]]]).replace(/<form name="SearchForm"[\s\S]*?<\/form>/, '');
+  assert.doesNotMatch(P2, /SearchForm/);
+  w.iv.S.pages = [P1, P2];
+  try {
+    const r1 = (await w.tap(RBK, 0, { from: ymd(10), to: ymd(30) }))[0];
+    assert.equal(r1.scan.ran, true, r1.scan.why);
+    assert.equal(w.iv.S.searches.length, 2, 'two weeks worked; the third could not be asked for');
+    assert.deepEqual(w.sb.S.posts.map((p) => p.p_from).sort(), [ymd(10), ymd(17)], 'the weeks already read reached the board');
+    assert.equal(r1.scan.covered, true, 'Interval was read, so the Grab nudge is not sent for it');
+    assert.match(r1.scan.partial, /Getaways search form is not on/);
+    const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+    assert.equal(st.last.RBK.ok, true);
+    assert.deepEqual(st.last.RBK.covers, { from: ymd(10), to: ymd(23) }, 'known to the end of week two, and no further');
+    assert.equal(st.last.RBK.searches, 2);
+    assert.ok(w.lines.some((l) => /search 3 failed.*keeping the 2 weeks the first 2 read/.test(l)), w.lines.join('\n'));
+    const f = join(dirname(w.stateFile), '.interval-last-failure.json');
+    assert.ok(existsSync(f), 'the failure note exists');
+    assert.equal(statSync(f).mode & 0o777, 0o600);
+    const note = JSON.parse(readFileSync(f, 'utf8'));
+    assert.match(note.error, /Getaways search form is not on/);
+    assert.equal(note.search, 3);
+    assert.ok(note.url && note.title !== undefined && typeof note.text === 'string');
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /JSESSIONID|password|jsessionid/i);
   } finally { w.close(); }
 });
 
@@ -826,22 +878,17 @@ test('no dates sent (an older phone): the scan searches today to two months on, 
   } finally { w.close(); }
 });
 
-test('ONE SCAN IS AT MOST FIVE SEARCHES: when every page is full it stops, says how far the weeks are known, and covers no further than that', e2e, async () => {
+test('ONE SCAN IS AT MOST FIVE SEARCHES: ten weeks asked, five weeks read; it says how far the weeks are known and covers no further than that', e2e, async () => {
   const w = await world();
-  // Every search shows a full page that ends a week later than the last one did.
-  const page = (k) => gw([['RBK', RBK_NAME, [0, 1, 2].map((i) => {
-    const d = (n) => new Date(Date.parse('2026-11-01T12:00:00Z') + (k * 7 + n) * 864e5).toISOString().slice(0, 10);
-    const w2 = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
-    return [w2(d(i * 7)), w2(d(i * 7 + 7)), `${1500 + k * 10 + i}.00`];
-  })]]);
-  w.iv.S.pages = [0, 1, 2, 3, 4, 5, 6, 7].map(page);
+  const { ymd, row } = dayHelpers(w);
+  w.iv.S.pages = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => gw([['RBK', RBK_NAME, [row(1 + k * 7, `${1500 + k}.00`)]]]));
   try {
-    const row1 = (await w.tap(RBK, 0, { from: '2026-11-01', to: '2027-10-01' }))[0];
+    const row1 = (await w.tap(RBK, 0, { from: ymd(1), to: ymd(70) }))[0];
     assert.equal(row1.scan.ran, true, row1.scan.why);
-    assert.equal(w.iv.S.searches.length, SCAN.maxSearches, 'five and no more');
-    assert.ok(w.lines.some((l) => /5 searches is the most one scan makes — weeks are known up to \d{4}-\d\d-\d\d, not to 2027-10-01/.test(l)));
+    assert.equal(w.iv.S.searches.length, SCAN.maxSearches, 'five weeks and no more');
+    assert.ok(w.lines.some((l) => new RegExp(`5 searches is the most one scan makes — weeks are known up to ${ymd(35)}, not to ${ymd(70)}`).test(l)), w.lines.join('\n'));
     const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
-    assert.ok(st.last.RBK.covers.to < '2027-10-01' && st.last.RBK.covers.to > '2026-11-01', `covers up to ${st.last.RBK.covers.to}, not the whole year`);
+    assert.deepEqual(st.last.RBK.covers, { from: ymd(1), to: ymd(35) }, 'week five ends on day 35, and nothing is claimed beyond it');
     // The count against the caps is ONE scan.
     assert.equal(st.scanLog.length, 1);
     assert.equal(Object.keys(st.scans).length, 1);
@@ -853,7 +900,7 @@ test('--interval-read makes ONE search, as it always did, however many full page
   const w = await world();
   try {
     const one = w.mk(false);                                    // canSignIn false: it needs a saved session
-    const solo = makeIntervalScanner({ armed: () => true, canSignIn: true, maxSearches: 1, stateFile: w.stateFile, now: () => w.clock.t, log: () => {},
+    const solo = makeIntervalScanner({ armed: () => true, canSignIn: true, maxSearches: 1, byWeek: false, stateFile: w.stateFile, now: () => w.clock.t, log: () => {},
       makeSession: () => new IntervalSession({ origin: w.iv.url, stateFile: w.sessionFile, browser: ENGINE, requireProxy: false, getProxy: () => null,
         getCreds: () => ({ user: 'u', pass: 'p' }), onlyHosts: ['127.0.0.1'], waits: FAST }),
       post: ({ finds, catalog: c }) => judgeAndPost({ circle: w.circle, found: finds, catalog: c, cfg: WORLD_CFG, log: () => {} }),
@@ -862,21 +909,25 @@ test('--interval-read makes ONE search, as it always did, however many full page
     const r = await solo(RBK, catalog);
     assert.equal(r.ran, true, r.why);
     assert.equal(w.iv.S.searches.length, 1, 'RBK showed a full page; with maxSearches 1 the scan still stops after the first search');
+    const day = (n) => new Date(w.clock.t - 4 * 3600e3 + n * 864e5).toISOString().slice(0, 10), us = (iso) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+    assert.deepEqual([w.iv.S.searches[0].fromDate, w.iv.S.searches[0].toDate], [us(day(0)), us(day(SCAN.defaultDays))], 'the by-hand read is ONE search of the whole default window, not the first week');
   } finally { w.close(); }
 });
 
 test('THE STAYS LIST with dates: the island search follows the pager while the places are still Aruba, and never into "areas surrounding"', e2e, async () => {
   const w = await world();
-  const p1 = gw([['RBK', RBK_NAME, [['Nov 01 2026', 'Nov 08 2026', '1,500.00']]]], { next: true });          // not full, no nearby: a second page exists
-  const p2 = gw([['LC2', 'Eagle Aruba Resort', [['Nov 20 2026', 'Nov 27 2026', '1,600.00']]]], { nearby: true, next: true });   // reaches the surrounding areas: stop
-  w.iv.S.pages = [p1]; w.iv.S.pager = { 2: p2, 3: gw([['TD4', 'Divi Dutch Village Beach Resort', [['Nov 21 2026', 'Nov 28 2026', '1,700.00']]]]) };
+  const { ymd, us, at } = dayHelpers(w);
+  const rowAt = (n, price) => [mdyOf(at(n)), mdyOf(at(n + 7)), price];
+  const p1 = gw([['RBK', RBK_NAME, [rowAt(10, '1,500.00')]]], { next: true });          // not full, no nearby: a second page exists
+  const p2 = gw([['LC2', 'Eagle Aruba Resort', [rowAt(12, '1,600.00')]]], { nearby: true, next: true });   // reaches the surrounding areas: stop
+  w.iv.S.pages = [p1]; w.iv.S.pager = { 2: p2, 3: gw([['TD4', 'Divi Dutch Village Beach Resort', [rowAt(13, '1,700.00')]]]) };
   try {
-    const r = await w.scanner.aruba(catalog, { from: '2026-11-01', to: '2026-12-15' });
+    const r = await w.scanner.aruba(catalog, { from: ymd(10), to: ymd(16) });             // exactly one week
     assert.equal(r.ran, true, r.why);
     assert.deepEqual(w.iv.S.nexts, ['2'], 'page two was asked for; page three was not, because page two had reached the areas surrounding Aruba');
     assert.deepEqual(w.sb.S.posts.map((p) => p.p_stay).sort(), ['stay-eagle', 'stay-rbk'], 'weeks from both pages reached the board');
     assert.equal(w.iv.S.searches.length, 1, 'neither page was full, so no later dates were searched');
-    assert.deepEqual([w.iv.S.searches[0].fromDate, w.iv.S.searches[0].toDate], ['11/01/2026', '12/15/2026']);
+    assert.deepEqual([w.iv.S.searches[0].fromDate, w.iv.S.searches[0].toDate], [us(10), us(16)]);
     assert.equal(w.iv.S.searches[0].searchType, 'CitySearch');
   } finally { w.close(); }
 });
@@ -914,46 +965,11 @@ test('afterFailure: a wall on the page is a full stop; a first search that fails
   const click = new Error('locator.click: Timeout 45000ms exceeded.\n  - waiting for element to be visible');
   const plain = { status: 200, title: 'VIP Gold', text: 'Find a Getaway', html: '' };
   const wall = { status: 200, title: 'Access Denied', text: 'Access denied. Pardon our interruption', html: '' };
-  assert.ok(afterFailure({ err: click, searches: 2, cursor: '2026-12-01', snap: wall }).rethrow instanceof IntervalStop, 'a wall on the page, found after the failure, is still a full stop');
-  assert.ok(afterFailure({ err: new IntervalStop('Interval answered 403'), searches: 2, cursor: '2026-12-01', snap: plain }).rethrow instanceof IntervalStop, 'a stop stays a stop');
-  assert.equal(afterFailure({ err: click, searches: 0, cursor: '2026-11-01', snap: plain }).rethrow, click, 'the first search failing read nothing: nothing to keep');
-  assert.deepEqual(afterFailure({ err: click, searches: 2, cursor: '2026-12-01', snap: plain }), { partial: 'locator.click: Timeout 45000ms exceeded.', coversTo: '2026-12-01' });
-  assert.deepEqual(afterFailure({ err: click, searches: 1, cursor: '2026-11-15', snap: null }).coversTo, '2026-11-15', 'no page left to look at is not a wall');
-});
-
-const mdy = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
-test('A SEARCH THAT FAILS AFTER OTHERS WORKED keeps the weeks they read: they are posted, covered only as far as they got, and the page at the failure is written down', e2e, async () => {
-  const w = await world();
-  const at = (n) => w.clock.t + n * 864e5, ymd = (n) => new Date(at(n)).toISOString().slice(0, 10);   // relative to the test clock, so this test cannot rot
-  const P1 = gw([['RBK', RBK_NAME, [[mdy(at(20)), mdy(at(27)), '1,500.00'], [mdy(at(27)), mdy(at(34)), '1,520.00'], [mdy(at(34)), mdy(at(41)), '1,540.00']]]]);
-  // The second round is full again, so a third is wanted, but the page it was made from has no search form: the third search cannot be made.
-  const P2 = gw([['RBK', RBK_NAME, [[mdy(at(34)), mdy(at(41)), '1,540.00'], [mdy(at(41)), mdy(at(48)), '1,560.00'], [mdy(at(48)), mdy(at(55)), '1,580.00']]]]).replace(/<form name="SearchForm"[\s\S]*?<\/form>/, '');
-  assert.doesNotMatch(P2, /SearchForm/);
-  w.iv.S.pages = [P1, P2];
-  try {
-    const row = (await w.tap(RBK, 0, { from: ymd(20), to: ymd(60) }))[0];
-    assert.equal(row.scan.ran, true, row.scan.why);
-    assert.equal(w.iv.S.searches.length, 2, 'two searches worked; the third could not be made');
-    assert.deepEqual(w.sb.S.posts.map((p) => p.p_from).sort(), [ymd(20), ymd(27), ymd(34), ymd(41), ymd(48)], 'every week the two rounds read reached the board, once');
-    assert.equal(row.scan.posted, 5);
-    assert.equal(row.scan.covered, true, 'Interval was read, so the Grab nudge is not sent for it');
-    assert.match(row.scan.partial, /Getaways search form is not on/);
-    const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
-    assert.equal(st.last.RBK.ok, true);
-    assert.deepEqual(st.last.RBK.covers, { from: ymd(20), to: ymd(48) }, 'and it claims no further than the date the failed search was to start from');
-    assert.equal(st.last.RBK.searches, 2);
-    assert.match(st.last.RBK.partial, /Getaways search form is not on/);
-    assert.ok(w.lines.some((l) => /search 3 failed.*keeping the 6 weeks the first 2 read/.test(l)), w.lines.join('\n'));
-    // What the page showed is written down for a person, privately - and not in the log.
-    const f = join(dirname(w.stateFile), '.interval-last-failure.json');
-    assert.ok(existsSync(f), 'the failure note exists');
-    assert.equal(statSync(f).mode & 0o777, 0o600);
-    const note = JSON.parse(readFileSync(f, 'utf8'));
-    assert.match(note.error, /Getaways search form is not on/);
-    assert.equal(note.search, 3);
-    assert.ok(note.url && note.title !== undefined && typeof note.text === 'string');
-    assert.doesNotMatch(readFileSync(f, 'utf8'), /JSESSIONID|password|jsessionid/i);
-  } finally { w.close(); }
+  assert.ok(afterFailure({ err: click, searches: 2, known: '2026-12-01', snap: wall }).rethrow instanceof IntervalStop, 'a wall on the page, found after the failure, is still a full stop');
+  assert.ok(afterFailure({ err: new IntervalStop('Interval answered 403'), searches: 2, known: '2026-12-01', snap: plain }).rethrow instanceof IntervalStop, 'a stop stays a stop');
+  assert.equal(afterFailure({ err: click, searches: 0, known: null, snap: plain }).rethrow, click, 'the first search failing read nothing: nothing to keep');
+  assert.deepEqual(afterFailure({ err: click, searches: 2, known: '2026-12-01', snap: plain }), { partial: 'locator.click: Timeout 45000ms exceeded.', coversTo: '2026-12-01' });
+  assert.deepEqual(afterFailure({ err: click, searches: 1, known: '2026-11-15', snap: null }).coversTo, '2026-11-15', 'no page left to look at is not a wall');
 });
 
 test('nothing in this file reached a real host', () => {

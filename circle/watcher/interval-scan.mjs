@@ -51,7 +51,7 @@ const MIN = 60e3, HOUR = 3600e3, DAY = 24 * HOUR;
 export const SCAN = Object.freeze({
   defaultDays: 60,       // a tap with no dates (an older phone) is scanned for today to this many days on
   maxDays: 366,          // and no window is longer than a year
-  maxSearches: 5,        // searches in ONE scan: the first, and up to four more for later check-in dates
+  maxSearches: 5,        // searches in ONE scan: five weeks of a tap's range (one search each), or the rest of a week a full page cut off
   maxPages: 3,           // result pages followed after a search, for the island-wide read only
 });
 const arubaDay = (ms) => new Date(ms - 4 * HOUR).toISOString().slice(0, 10);       // Aruba is UTC-4, no daylight time
@@ -226,16 +226,16 @@ export function classify(snap = {}) {
 /**
  * A search failed. What to do with it: `snap` is what the page shows now (null when there is no page left to look at).
  * A wall on that page is a full stop whatever else is true. Otherwise a failure after a search that worked keeps the weeks
- * the earlier ones read and says how far they got (`coversTo`: the date the failed search was to start from); a first search
+ * the earlier ones read and says how far they got (`coversTo`: the date up to which everything is known, which is the end of the last whole week); a first search
  * that fails read nothing, so there is nothing to keep. 8 Nov 2026: two rounds read, the third's click timed out, and every
  * week was thrown away - the board got nothing and nothing said what Interval had shown.
  */
-export function afterFailure({ err, searches, cursor, snap = null }) {
+export function afterFailure({ err, searches, known, snap = null }) {
   if (err instanceof IntervalStop) return { rethrow: err };
   const v = snap ? classify(snap) : {};
   if (v.stop) return { rethrow: new IntervalStop(v.stop) };
   if (!searches) return { rethrow: err };
-  return { partial: String(err?.message || err).split('\n')[0].slice(0, 240), coversTo: cursor };
+  return { partial: String(err?.message || err).split('\n')[0].slice(0, 240), coversTo: known };
 }
 
 /** What the page showed when a search failed, for a person to read: private, in a file, and only the path of the address (no query, no session id) in the log. */
@@ -330,7 +330,7 @@ class Soft extends Error {}          // something went wrong that is not a stop:
  * the proof can run the whole path against stubs.
  */
 export function makeIntervalScanner({ armed = () => true, stateFile, makeSession, post, onStop, onGood = async () => {},
-                                      log = () => {}, now = Date.now, caps = IV_CAPS, canSignIn = true, maxSearches = SCAN.maxSearches }) {
+                                      log = () => {}, now = Date.now, caps = IV_CAPS, canSignIn = true, maxSearches = SCAN.maxSearches, byWeek = true }) {
   let busy = false;
   /**
    * One scan, whatever it searches for. `key` is what the caps count it under (a resort code, or ARUBA
@@ -410,12 +410,20 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
       };
       const found = new Map(), placeless = [];
       let weeks = 0, searches = 0, cursor = plan.from, coversTo = plan.to, partial = null;
+      // One seven-day window at a time (Victor, 9 Nov: "check by the week ... the whole month in 1 shot, not everything comes out"):
+      // Interval shows at most three rows a resort a page, so a month in one search is cut off early. `weekFrom` is the first day of the
+      // window being searched and `known` the date up to which every week has been read. byWeek false (the one-off --interval-read)
+      // is the whole range as one window, as it always was.
+      let weekFrom = plan.from, known = null;
+      const windowEnd = () => { if (!byWeek) return plan.to; const e = addDay(weekFrom, 6); return e > plan.to ? plan.to : e; };
       const failFile = join(dirname(stateFile), '.interval-last-failure.json');
       log(`  Interval: searching ${code === ARUBA ? 'Aruba' : code} for ${plan.from} to ${plan.to}${plan.asked ? '' : ' (no dates were given)'}`);
+      if (byWeek && plan.to > addDay(plan.from, 6)) log(`  Interval: one week at a time, at most ${maxSearches} searches in this scan`);
       for (;;) {
+        const to = windowEnd();
         let pages;
         try {
-          pages = [await search(session, { from: cursor, to: plan.to })];
+          pages = [await search(session, { from: cursor, to })];
           check(pages[0]);
           if (searches === 0) await session.save();
           // The island-wide read can run to several pages of ten resorts. Follow the page's own "Next Page" while the
@@ -432,7 +440,7 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
           const snap = await Promise.resolve(session.snap?.()).catch(() => null);
           noteFailure(failFile, { at: new Date(t).toISOString(), code, search: searches + 1, err, snap });
           if (snap) log(`  Interval: the page when it failed was ${pathOf(snap.url) || '(no address)'} "${String(snap.title || '').slice(0, 60)}" — what it said is in ${failFile}`);
-          const f = afterFailure({ err, searches, cursor, snap });
+          const f = afterFailure({ err, searches, known, snap });
           if (f.rethrow) throw f.rethrow;
           partial = f.partial; coversTo = f.coversTo;
           log(`  Interval: search ${searches + 1} failed (${partial}) — keeping the ${weeks} week${weeks === 1 ? '' : 's'} the first ${searches} read`);
@@ -446,15 +454,21 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
           placeless.push(...(g.unplaced || []));
         }
         const stats = pages.flatMap((pg) => pageStats(pg.html));
-        const next = nextCursor(stats, cursor, plan.to, watch);
-        if (!next) break;
+        let next = nextCursor(stats, cursor, to, watch);          // a resort cut off inside THIS window: the rest of it, from where it ended
+        let newWeek = false;
+        if (next) known = saturated(stats, watch).map((s) => s.lastCheckIn).sort()[0] || cursor;
+        else {
+          known = to;                                             // this window is whole: everything up to its last day is read
+          if (to >= plan.to) break;                               // and it was the last one
+          weekFrom = addDay(weekFrom, 7); next = weekFrom; newWeek = true;
+        }
         if (searches >= maxSearches) {
           // Stopped by the cap, not by running out: say how far the weeks are known, so nothing claims the rest.
-          coversTo = saturated(stats, watch).map((s) => s.lastCheckIn).sort()[0] || coversTo;
+          coversTo = known;
           log(`  Interval: ${searches} searches is the most one scan makes — weeks are known up to ${coversTo}, not to ${plan.to}`);
           break;
         }
-        log(`  Interval: a resort showed a full page, so there may be more weeks — searching again from ${next}`);
+        log(newWeek ? `  Interval: next week, ${weekFrom} to ${windowEnd()}` : `  Interval: a resort showed a full page, so there may be more weeks — searching again from ${next}`);
         cursor = next;
       }
       const finds = [...found.values()], unplaced = placeless;
