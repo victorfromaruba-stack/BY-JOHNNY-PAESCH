@@ -107,6 +107,18 @@ export class Circle {
     if (!res.ok) throw new Error(`Could not read the live weeks: ${res.status}`);
     return res.json();
   }
+  /**
+   * Live weeks on the board with what an e-mail needs (price in points, the public rate, the note, the link, when it was posted
+   * and last seen), for the given sources, optionally only those posted after `since` (ms). Throws when the board cannot be read:
+   * an empty answer and a failed one are different things.
+   */
+  async boardWeeks({ sources = ['redweek', 'vakaymood', 'interval'], since = 0 } = {}) {
+    const after = since ? `&posted_at=gt.${encodeURIComponent(new Date(since).toISOString())}` : '';
+    const res = await this.call('/rest/v1/deals?select=stay_id,title,note,from_date,to_date,nights,points_total,retail_usd,source,source_url,source_ref,posted_at,seen_at'
+      + `&status=eq.live&source=in.(${sources.join(',')})${after}&order=posted_at.desc&limit=1000`);
+    if (!res.ok) throw new Error(`Could not read the weeks on the board: ${res.status}`);
+    return res.json();
+  }
   /** Take weeks down because their source no longer shows them. Returns how many moved. Needs 20261022_board_freshness.sql. */
   async retireGone(refs, reason) { return this.rpc('retire_deals_gone', { p_refs: refs, p_reason: reason }); }
   /** Take down every watched week not seen for `days` days. Returns how many moved. */

@@ -5,7 +5,8 @@ import { parseFeed } from './scout-feeds.mjs';
 import { statedDates, statedPrice, judgeItem, judgeListing } from './scout-judge.mjs';
 import { sendMail, assertRecipient, digestMail, instantMail, VICTOR, renderEmail, buildMessage, weekItem } from './scout-mail.mjs';
 import { EventEmitter } from 'node:events';
-import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips, mail } from './scout.mjs';
+import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips, mail, bestWeeks, digest } from './scout.mjs';
+import { asDeal, usdFromPoints } from './judge.mjs';
 import { ATOM, RSS, REDDIT, CHALLENGE } from './fixtures-scout-feeds.mjs';
 
 const SURF = 'a1b2c3d4-0000-4000-8000-000000000001';
@@ -299,4 +300,126 @@ test('mail() hands the HTML to the sender along with the plain text, and a messa
   const compose = (l) => l.map((i) => (i.n === 1 ? { subject: 's1', text: 't1', html: '<p>h1</p>', items: [i] } : { subject: 's2', text: 't2', items: [i] }));
   await mail({ list: items, compose, flag: 'mailedInstant', state: {}, cfg: { shadow: true }, log: () => {}, dry: false, send, pass: 'x' });
   assert.deepEqual(seen.map((m) => [m.subject, m.text, m.html ?? null]), [['s1', 't1', '<p>h1</p>'], ['s2', 't2', null]]);
+});
+
+// ---------------------------------------------------------------- RedWeek in the 08:00 digest (9 Nov 2026: Victor, "Yes")
+test('usdFromPoints is the exact inverse of how asDeal prices a week in points', () => {
+  const settings = { pointsPerDollar: 100, serviceRate: 0.15 };
+  for (const usd of [1550, 1704, 3077, 3333.33, 195.5]) {
+    const deal = asDeal({ source: 'redweek', externalId: 'R1', stayId: 's', from: '2026-12-01', to: '2026-12-08', nights: 7, usdTotal: usd, usdNightly: usd / 7 }, { pointsPerUsd: 100 }, settings);
+    assert.ok(Math.abs(usdFromPoints(deal.pointsTotal, settings) - usd) < 0.01, `${usd} -> ${deal.pointsTotal} points -> ${usdFromPoints(deal.pointsTotal, settings)}`);
+  }
+  assert.ok(Math.abs(usdFromPoints(115000, { pointsPerDollar: 100 }) - 1150) < 0.01, 'no service rate set: points are just dollars times 100');
+});
+
+const NOW2 = Date.parse('2026-11-09T12:00:00Z');                      // 08:00 Aruba, 9 Nov
+const SETTINGS = { pointsPerDollar: 100, serviceRate: 0.15 };
+// Surf Club studio, low season, 7 nights: the like-for-like public rate is $2,591 and the Circle's own price $945 (see the judge tests above).
+// The stored retail_usd of a RedWeek row is the watcher's FLAT retail x nights ($5,950): the digest must not use it.
+const rwRow = (id, usdTotal, over = {}) => ({ stay_id: SURF, title: `Marriott’s Aruba Surf Club · Studio Queen, Garden · owner asking $${Math.round(usdTotal / 7)} a night on RedWeek`,
+  note: 'Studio Queen, Garden · sleeps 4 · Garden view · RedWeek protects the payment', from_date: '2026-11-14', to_date: '2026-11-21', nights: 7,
+  points_total: Math.round(usdTotal * 100 * 1.15), retail_usd: 5950, source: 'redweek', source_url: `https://www.redweek.com/posting/${id}`, source_ref: `redweek:${id}`,
+  posted_at: '2026-11-09T09:00:00Z', seen_at: '2026-11-09T11:50:00Z', ...over });
+const GATE = { rooms, minNightly: 40, maxPlausibleNightly: 1500 };
+const OPTS = { since: Date.parse('2026-11-08T12:00:00Z'), now: NOW2, settings: SETTINGS, catalog, cfg: GATE, cap: 3 };
+
+test('bestWeeks: posted since the last digest, seen lately, not started, a price a week can have, and good by the SCOUT\'s gate (like-for-like public rate, and no dearer than the Circle\'s own); best first, capped, with the leftovers counted', () => {
+  const rows = [
+    rwRow('R1', 940), rwRow('R2', 700), rwRow('R3', 800), rwRow('R4', 900),   // 64%, 73%, 69%, 65% under the like-for-like $2,591; all within the Circle's own $945
+    rwRow('DEAR', 1550),                                                     // "74% under" the flat $5,950 stored on the row, but dearer than the Circle's own $945
+    rwRow('OLD', 700, { posted_at: '2026-11-07T09:00:00Z' }),                // posted before the last digest
+    rwRow('STALE', 700, { seen_at: '2026-11-06T09:00:00Z' }),                // not seen for over 48 h
+    rwRow('GONE', 700, { from_date: '2026-11-05', to_date: '2026-11-12' }),  // already started
+    rwRow('CHEAP', 70),                                                      // $10 a night: parsed fine, cannot be true
+    rwRow('IMPOSSIBLE', 14000),                                              // $2,000 a night
+  ];
+  const r = bestWeeks(rows, OPTS);
+  assert.deepEqual(r.weeks.map((w) => w.url.split('/').pop()), ['R2', 'R3', 'R4'], 'best first, capped at 3');
+  assert.equal(r.total, 4, 'four passed the gate; one was left out by the cap');
+  assert.equal(r.skipped, 2, 'the two impossible prices are counted, not silently dropped');
+  assert.equal(r.left, 1, 'the week dearer than the Circle\'s own rate is counted as left out');
+  const w = r.weeks[0];
+  assert.equal(w.resort, 'Marriott’s Aruba Surf Club');
+  assert.equal(w.unit, 'Studio Queen, Garden'); assert.equal(w.sleeps, 4); assert.equal(w.source, 'redweek');
+  assert.ok(Math.abs(w.usdTotal - 700) < 0.01, 'the owner\'s dollars, got back from the points');
+  assert.equal(Math.round(w.retail), 2591, 'the like-for-like public rate, not the stored flat 5,950');
+  assert.equal(w.ourPrice, 945);
+  assert.equal(Math.round(w.pct * 100), 73);
+  assert.equal(w.seenMs, Date.parse('2026-11-09T11:50:00Z'));
+  assert.deepEqual(bestWeeks([], OPTS), { weeks: [], total: 0, skipped: 0, left: 0 });
+});
+
+test('a board week says how it compares with the Circle\'s own rate, and is honest when it is the dearer one', () => {
+  const w = bestWeeks([rwRow('R2', 700)], OPTS).weeks[0];
+  const cheap = weekItem(w, NOW2);
+  assert.match(cheap.lines.join(' '), /Circle's own rate for those nights is \$945, so this is \$245 under it/);
+  assert.equal(cheap.note, 'for the week, 73% under the public rate');
+  const dear = weekItem({ ...w, usdTotal: 1550, usdNightly: 221 }, NOW2);
+  assert.match(dear.lines.join(' '), /the Circle's own rate is \$945, which is lower, so this is under the public rate but not a bargain for us/);
+});
+
+test('the digest carries RedWeek: its best weeks with their links, the rest counted, and still goes when the scout found nothing; no empty "0 deals" lead', () => {
+  const weeks = bestWeeks([rwRow('R2', 700), rwRow('R3', 800)], OPTS).weeks;
+  const m = digestMail([], NOW2, weeks, { more: 5, left: 2 });
+  assert.match(m.subject, /^Circle deal scout: 2 worth a look, Nov 9$/);
+  assert.match(m.text, /^RedWeek weeks the watcher put on the board since the last note, best first:/, 'no "0 deals" line when there are none');
+  assert.doesNotMatch(m.text, /\n\n\n/, 'no blank gaps');
+  assert.ok(m.text.indexOf('R2') < m.text.indexOf('R3'), 'best first in the plain text');
+  assert.match(m.text, /https:\/\/www\.redweek\.com\/posting\/R2/);
+  assert.match(m.text, /5 more RedWeek weeks are on the board/);
+  assert.match(m.text, /2 other new RedWeek weeks are left out/);
+  assert.ok(m.html.indexOf('R2') < m.html.indexOf('R3'));
+  assert.equal((m.html.match(/<a href="https:\/\/www\.redweek\.com/g) || []).length, 2, 'one button each');
+  assert.match(m.html, /5 more on the board/);
+  assert.match(m.html, /2 other new RedWeek weeks are left out/);
+  assert.match(m.html, /That was then: it has to be checked again/);
+  assert.doesNotMatch(m.html + m.text, /\bavailable\b|\bconfirmed\b|sold out|verified/i);
+});
+
+/** The digest step with a stub board: the marker only moves when the mail really went. */
+function stage({ rows = [], settings = SETTINGS, readFails = false, sendFails = false } = {}) {
+  const sent = [], lines = [];
+  const circle = { settings: async () => settings, boardWeeks: async ({ since }) => { if (readFails) throw new Error('board said 503'); return rows.filter((r) => Date.parse(r.posted_at) > since); } };
+  const send = async (m) => { if (sendFails) throw new Error('smtp said no'); sent.push(m); return { subject: m.subject, log: [] }; };
+  const run = (state, over = {}) => digest({ circle, state, catalog, cfg: { shadow: true, ...GATE }, now: NOW2, log: (l) => lines.push(l), dry: false, send, pass: 'x', ...over });
+  return { run, sent, lines };
+}
+test('digest(): RedWeek goes in, the since-marker moves only after the mail went, and a failed read is said, never read as "none"', async () => {
+  const rows = [rwRow('R2', 700), rwRow('R3', 800)];
+  // first ever digest: no marker, so the best current weeks go
+  let st = emptyState(), g = stage({ rows });
+  let r = await g.run(st);
+  assert.equal(g.sent.length, 1);
+  assert.match(g.sent[0].subject, /2 worth a look/);
+  assert.ok(g.sent[0].html && g.sent[0].text);
+  assert.equal(st.redweekDigestAt, NOW2, 'the marker moved because the mail went');
+  // the next morning: nothing was posted since, so nothing is sent, and the marker still moves forward
+  g = stage({ rows }); st.redweekDigestAt = NOW2;
+  r = await g.run(st, { now: NOW2 + 864e5 });
+  assert.equal(g.sent.length, 0);
+  assert.equal(st.redweekDigestAt, NOW2 + 864e5);
+  // a week posted since the marker: sent alone, RedWeek only
+  g = stage({ rows: [...rows, rwRow('R9', 600, { posted_at: '2026-11-10T20:00:00Z', seen_at: '2026-11-11T11:50:00Z' })] });
+  r = await g.run(st, { now: NOW2 + 2 * 864e5 });
+  assert.equal(g.sent.length, 1);
+  assert.match(g.sent[0].text, /R9/); assert.doesNotMatch(g.sent[0].text, /posting\/R2/);
+  // the mail fails: the marker stays, so the weeks are not lost
+  const keep = st.redweekDigestAt;
+  g = stage({ rows: [rwRow('R5', 650, { posted_at: '2026-11-11T20:00:00Z', seen_at: '2026-11-12T11:50:00Z' })], sendFails: true });
+  r = await g.run(st, { now: NOW2 + 3 * 864e5 });
+  assert.equal(st.redweekDigestAt, keep, 'not moved');
+  assert.equal(r.failed.length, 1);
+  // the board cannot be read: said in the log, counted as a failure, marker untouched, and the scout deals still go
+  const d = { src: 'vakaymood', first: NOW2, last: NOW2 + 3 * 864e5 - 3600e3, cls: 'great', pct: 0.4, onBoard: true, url: 'https://v.test/3', find: { source: 'vakaymood', resortName: 'Test Beach Resort', unit: '1BR', from: '2026-12-20', to: '2026-12-27', nights: 7, usdTotal: 2000, usdNightly: 286, retailPrice: 3300, fees: 0, url: 'https://v.test/3' } };
+  const st2 = emptyState(); st2.items.d = d; st2.redweekDigestAt = keep;
+  g = stage({ readFails: true });
+  r = await g.run(st2, { now: NOW2 + 3 * 864e5 });
+  assert.equal(g.sent.length, 1, 'the scout\'s own deal still goes');
+  assert.ok(g.lines.some((l) => /could not read RedWeek's weeks from the board \(board said 503\)/.test(l)));
+  assert.equal(r.readFailed, true);
+  assert.equal(st2.redweekDigestAt, keep);
+  // a dry run changes nothing
+  const st3 = emptyState(); g = stage({ rows });
+  await g.run(st3, { dry: true });
+  assert.equal(g.sent.length, 0); assert.equal(st3.redweekDigestAt, undefined);
 });

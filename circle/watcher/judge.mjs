@@ -206,5 +206,9 @@ export function asDeal(f, cfg, settings = {}) {
   };
 }
 
+/** The inverse of the pricing in asDeal: a board row's points back to the dollars the source asked, to the cent. */
+export const usdFromPoints = (points, settings = {}, cfg = {}) =>
+  Math.round((points / ((Number(settings.pointsPerDollar) || cfg.pointsPerUsd || 100) * (1 + (Number(settings.serviceRate) || 0)))) * 100) / 100;
+
 /** The same week from two sources is one week. Stay, nights, and the unit as words. */
 export const dedupeKey = (d) => `${d.stayId}|${d.from}|${d.to}|${normName(d.unit || '')}`;

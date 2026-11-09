@@ -31,6 +31,11 @@ const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { 
 const arubaStamp = (ms) => new Date(ms - 4 * 3600e3).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' });
 const SOURCE_NAME = { vakaymood: 'VakayMood', redweek: 'RedWeek', interval: 'Interval', travelzoo: 'Travelzoo', holidaypirates: 'HolidayPirates', secretflying: 'Secret Flying' };
 
+/** How a price compares with the Circle's own rate for the same room, or '' when that rate is not known. Said once, for deals and weeks. */
+const oursLine = (total, ours) => (!(ours > 0) ? ''
+  : ours < total ? `For those nights the Circle's own rate is ${usd(ours)}, which is lower, so this is under the public rate but not a bargain for us.`
+    : `The Circle's own rate for those nights is ${usd(ours)}, so this is ${usd(ours - total)} under it.`);
+
 /** The facts of one deal, said once. The plain-text paragraph and the HTML card both read them from here. `d` is a state item with its find; `seenMs` is when the scout last saw it. */
 function dealFacts(d) {
   const f = d.find;
@@ -44,7 +49,7 @@ function dealFacts(d) {
     perNight: `${usd(f.usdNightly)} a night, against ${usd(f.retailPrice)} at the public rate`,
     money: `${usd(f.usdTotal)} for the stay, ${usd(f.usdNightly)} a night, against ${usd(f.retailPrice)} at the public rate. ${pct}% under.`,
     seen: `From ${SOURCE_NAME[d.src] || d.src}, last seen ${arubaStamp(d.last)} Aruba time. That was then: it has to be checked again before anyone acts on it.`,
-    ours: f.ourPrice && f.ourPrice < f.usdTotal ? `For those nights the Circle's own rate is ${usd(f.ourPrice)}, which is lower, so this is under the public rate but not a bargain for us.` : '',
+    ours: f.ourPrice && f.ourPrice < f.usdTotal ? oursLine(f.usdTotal, f.ourPrice) : '',      // a scout deal passed the gate, so this only speaks when it did not
     trap, url: d.url || f.url, total: usd(f.usdTotal), pct,
   };
 }
@@ -72,7 +77,8 @@ export function weekItem(w, now = Date.now()) {
   return {
     heading: w.resort,
     lines: [`${w.nights} nights, ${day(w.from)} to ${day(w.to)}${unit ? ` (${unit})` : ''}`,
-      w.source === 'interval' ? 'Interval sells whole weeks: this is the price for the week.' : `${usd(w.usdNightly)} a night${w.retail > 0 ? `, against ${usd(w.retail)} at the public rate` : ''}`, seen],
+      w.source === 'interval' ? 'Interval sells whole weeks: this is the price for the week.' : `${usd(w.usdNightly)} a night${w.retail > 0 ? `, against ${usd(w.retail)} at the public rate` : ''}`,
+      oursLine(w.usdTotal, w.ourPrice), seen].filter(Boolean),
     price: usd(w.usdTotal), note: `for the week${pct !== null ? `, ${pct}% under the public rate` : ''}`, link: w.url, linkLabel: `Open on ${SOURCE_NAME[w.source] || w.source}`,
   };
 }
@@ -130,20 +136,29 @@ export function renderEmail({ title = '', intro = '', items = [], footer = '' } 
 
 const FOOT = '\nThis is the scout in test mode, so it is only coming to you. To stop these, tell Victor or reply "stop".';
 
-/** The 08:00 digest. `redweek` is the board's best new RedWeek weeks (weekItem input), already ranked and capped by the caller. */
-export function digestMail(deals, now = Date.now(), redweek = []) {
+/**
+ * The 08:00 digest. `redweek` is the board's best new RedWeek weeks (weekItem input), already ranked and capped by the caller;
+ * `more` is how many more qualified than were shown, `left` how many new ones did not pass the scout's gate.
+ */
+export function digestMail(deals, now = Date.now(), redweek = [], { more = 0, left = 0 } = {}) {
   const great = deals.filter((d) => d.cls === 'great').length;
   const n = deals.length + redweek.length;
   const lead = `${deals.length} deal${deals.length === 1 ? '' : 's'} the scout found since the last note${great ? `, ${great} of them well under the public rate` : ''}.`;
-  const rwText = redweek.length ? `\n\nRedWeek weeks the watcher put on the board since the last note, best first:\n\n${redweek.map((w) => weekParagraph(w, now)).join('\n\n')}\n` : '';
+  const leftNote = left > 0 ? `${left} other new RedWeek week${left === 1 ? ' is' : 's are'} left out: each is dearer than the Circle's own rate for the same room, not 15% under the public rate, or could not be compared.` : '';
+  const parts = [
+    deals.length ? `${lead}\n\n${deals.map(dealParagraph).join('\n\n')}` : '',
+    redweek.length ? `RedWeek weeks the watcher put on the board since the last note, best first:\n\n${redweek.map((w) => weekParagraph(w, now)).join('\n\n')}${more > 0 ? `\n\n${more} more RedWeek week${more === 1 ? ' is' : 's are'} on the board.` : ''}` : '',
+    leftNote,
+  ].filter(Boolean);
   const { html } = renderEmail({
     title: 'Circle deal scout', intro: n ? `${n} worth a look since the last note${great ? `, ${great} well under the public rate` : ''}.` : lead,
-    items: [...(deals.length ? [{ heading: 'Scout finds' }, ...deals.map(dealItem)] : []), ...(redweek.length ? [{ heading: 'RedWeek, best first' }, ...redweek.map((w) => weekItem(w, now))] : [])],
-    footer: FOOT.trim(),
+    items: [...(deals.length ? [{ heading: 'Scout finds' }, ...deals.map(dealItem)] : []),
+      ...(redweek.length ? [{ heading: 'RedWeek, best first' }, ...redweek.map((w) => weekItem(w, now)), ...(more > 0 ? [{ heading: `${more} more on the board` }] : [])] : [])],
+    footer: [leftNote, FOOT.trim()].filter(Boolean).join(' '),
   });
   return {
     subject: asciiSubject(`Circle deal scout: ${n} worth a look, ${day(new Date(now - 4 * 3600e3).toISOString().slice(0, 10))}`),
-    text: `${lead}\n\n${deals.map(dealParagraph).join('\n\n')}\n${rwText}${FOOT}\n`, html,
+    text: `${parts.join('\n\n')}\n${FOOT}\n`, html,
   };
 }
 export function instantMail(d) {
