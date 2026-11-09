@@ -166,6 +166,33 @@ export function instantMail(d) {
   const { html } = renderEmail({ title: 'A big one', intro: `${x.resort} is ${x.pct}% under the public rate.`, items: [dealItem(d)], footer: FOOT.trim() });
   return { subject: asciiSubject(`Circle deal: ${d.find.resortName}, ${day(d.find.from)} to ${day(d.find.to)}, ${Math.round(d.pct * 100)}% under public`), text: `A big one.\n\n${dealParagraph(d)}\n${FOOT}\n`, html };
 }
+/**
+ * "Circle weeks right now": what is on the board, Interval first (and plain when it has none), then RedWeek and VakayMood best first.
+ * `redweek` and `vakaymood` are bestWeeks' answer plus `live` (how many rows the board holds); `interval` is { weeks, live, lastPostedAt }.
+ * The subject counts what is ON the board; the body shows the best, and says what was left out and why.
+ */
+export function weeksMail({ redweek, vakaymood, interval, now = Date.now() }) {
+  const note = (n, name) => (n > 0 ? `${n} other ${name} week${n === 1 ? ' is' : 's are'} left out: each is dearer than the Circle's own rate for the same room, not 15% under the public rate, or could not be compared.` : '');
+  const section = (name, r) => (r.live ? [{ heading: name }, ...r.weeks.map((w) => weekItem(w, now)), ...(r.total > r.weeks.length ? [{ heading: `${r.total - r.weeks.length} more on the board` }] : [])] : []);
+  const stale = (redweek.stale || 0) + (vakaymood.stale || 0);
+  const ivNone = [{ heading: 'No Interval weeks on the board', lines: [
+    interval.lastPostedAt ? `The last Interval week was posted on ${arubaStamp(Date.parse(interval.lastPostedAt))} Aruba time.` : 'No Interval week has been posted yet.',
+    'Interval is read only when a member opens Stays, one week at a time, never on a timer. Until then nothing is watching Interval for you.'] }];
+  const footer = [note(redweek.left, 'RedWeek'), note(vakaymood.left, 'VakayMood'),
+    stale > 0 ? `${stale} week${stale === 1 ? ' was' : 's were'} last seen more than two days ago and ${stale === 1 ? 'is' : 'are'} left out.` : '',
+    'Sent only to you. Each week says when it was last seen, and nothing more than that.'].filter(Boolean).join(' ');
+  const { html, text } = renderEmail({
+    title: 'Circle weeks right now', intro: 'What is on the Circle board. Each price is what the source showed when it was last seen. That was then: check it again before anyone acts on it.',
+    items: [{ heading: 'Interval' }, ...(interval.weeks.length ? interval.weeks.map((w) => weekItem(w, now)) : ivNone), ...section('RedWeek, best first', redweek), ...section('VakayMood', vakaymood)],
+    footer,
+  });
+  return { subject: asciiSubject(`Circle weeks right now: ${interval.live} Interval, ${redweek.live} RedWeek, ${vakaymood.live} VakayMood, ${day(new Date(now - 4 * 3600e3).toISOString().slice(0, 10))}`), text, html };
+}
+
+const DEFAULT_FROM_NAME = 'Inner Hotel Circle deal scout';
+/** A From display name: plain ASCII on one line, with nothing in it that could add an address or break the header. Empty falls back to the Circle's. */
+export const asciiName = (s, fallback = DEFAULT_FROM_NAME) => asciiSubject(s ?? '').replace(/[()<>[\]:;@\\,."]/g, '').replace(/\s+/g, ' ').trim() || fallback;
+
 /** One board week as a plain-text paragraph (the same facts weekItem shows). */
 export function weekParagraph(w, now = Date.now()) {
   const it = weekItem(w, now);
@@ -175,10 +202,11 @@ export function weekParagraph(w, now = Date.now()) {
 /**
  * The message as it goes down the wire. With `html` it is multipart/alternative: the plain text stays as the first part and the
  * HTML is the last (the one a mail app shows); without it, exactly the single plain-text part it always was.
+ * `fromName` is the From display name (default: the Circle's deal scout); another sender, like the fare watch, passes its own.
  */
-export function buildMessage({ from, to, subject, text, html = null, date = new Date(), id = `${Date.now()}.${Math.random().toString(36).slice(2)}` }) {
+export function buildMessage({ from, fromName, to, subject, text, html = null, date = new Date(), id = `${Date.now()}.${Math.random().toString(36).slice(2)}` }) {
   const b64 = (v) => Buffer.from(String(v).replace(/\r?\n/g, '\r\n')).toString('base64').replace(/(.{76})/g, '$1\r\n');
-  const head = [`From: Inner Hotel Circle deal scout <${from}>`, `To: ${[].concat(to).join(', ')}`, `Subject: ${subject}`,
+  const head = [`From: ${asciiName(fromName)} <${from}>`, `To: ${[].concat(to).join(', ')}`, `Subject: ${subject}`,
     `Date: ${date.toUTCString().replace('GMT', '+0000')}`, `Message-ID: <scout.${id}@circle>`, 'MIME-Version: 1.0'];
   if (!html) return [...head, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', b64(text)].join('\r\n');
   const boundary = `circle-${String(id).replace(/[^a-z0-9]/gi, '')}`;
@@ -189,7 +217,7 @@ export function buildMessage({ from, to, subject, text, html = null, date = new 
 }
 
 /** SMTP over TLS (Gmail, port 465). Returns { subject, log } where log is the server's side of the conversation, password never in it. */
-export async function sendMail({ to, subject, text, html = null, from = VICTOR, pass, shadow = true, host = 'smtp.gmail.com', port = 587, connect = (h, p) => net.connect(p, h), upgrade = (s, h) => tls.connect({ socket: s, servername: h }) }) {
+export async function sendMail({ to, subject, text, html = null, from = VICTOR, fromName, pass, shadow = true, host = 'smtp.gmail.com', port = 587, connect = (h, p) => net.connect(p, h), upgrade = (s, h) => tls.connect({ socket: s, servername: h }) }) {
   assertRecipient(to, shadow);
   subject = subject.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-');
   if (/[\r\n]/.test(subject) || /[^\x20-\x7e]/.test(subject)) throw new Error('subject must be plain ASCII on one line');
@@ -220,7 +248,7 @@ export async function sendMail({ to, subject, text, html = null, from = VICTOR, 
     ok(await say(`MAIL FROM:<${from}>`), 250);
     for (const a of [].concat(to)) ok(await say(`RCPT TO:<${a}>`), 250, 251);
     ok(await say('DATA'), 354);
-    const msg = buildMessage({ from, to, subject, text, html });
+    const msg = buildMessage({ from, fromName, to, subject, text, html });
     sock.write(`${msg}\r\n.\r\n`); log.push('C: (message body, base64)');
     ok(await reply(), 250);
     await say('QUIT').catch(() => {});

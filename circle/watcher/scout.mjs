@@ -4,6 +4,7 @@
 //   node scout.mjs --collect [--dry] [--only name]   one pass over the sources (cron: 07:15 and 19:15 Aruba)
 //   node scout.mjs --digest  [--dry]                 the 08:00 digest of great/good deals (cron)
 //   node scout.mjs --score                           write the weekly per-source score file (cron, Mondays)
+//   node scout.mjs --weeks-now [--dry]               mail Victor what the board holds right now, in the shared e-mail look (by hand, no cron)
 //
 // A 403, 429, challenge page or timeout is a full stop for THAT source for 24 hours, logged, no retry.
 // Nothing here signs in to Interval or RedWeek. See research/deal-scout/plan.md.
@@ -18,7 +19,7 @@ import { judgeAndPost } from './board.mjs';
 import { usdFromPoints } from './judge.mjs';
 import { parseFeed } from './scout-feeds.mjs';
 import { judgeItem, judgeListing, arubaToday } from './scout-judge.mjs';
-import { digestMail, instantMail, sendMail, VICTOR } from './scout-mail.mjs';
+import { digestMail, instantMail, weeksMail, sendMail, VICTOR } from './scout-mail.mjs';
 import { pushSupers, supersOf } from './scout-super.mjs';
 import { makePusher } from './taps.mjs';
 import { runWatchMail, memberMailMode } from './watch-mail.mjs';
@@ -232,14 +233,16 @@ export function weekOfRow(d, { settings, catalog }) {
  * public rate by 15% or more, and no dearer than the Circle's own price for the same room. The public rate stored on a RedWeek row is
  * the watcher's flat retail x nights, which flatters a studio; it is not used here. Best first: the most under the like-for-like
  * public rate. `total` is how many passed, `skipped` how many had a price or dates that cannot be true, `left` how many new ones did not
- * pass the gate (dearer than the Circle's own, too close to the public rate, or no comparable room), so nothing is dropped unsaid.
+ * pass the gate (dearer than the Circle's own, too close to the public rate, or no comparable room), `stale` how many were not seen in the
+ * last 48 hours, so nothing is dropped unsaid.
  */
 export function bestWeeks(rows, { since = 0, now = Date.now(), settings, catalog, cfg = {}, cap = MAX_REDWEEK } = {}) {
   const today = arubaToday(now);
-  let skipped = 0, left = 0;
+  let skipped = 0, left = 0, stale = 0;
   const ok = [];
   for (const d of rows) {
-    if (!(Date.parse(d.posted_at) > since) || now - Date.parse(d.seen_at || d.posted_at) > 2 * DAY || d.from_date < today) continue;
+    if (!(Date.parse(d.posted_at) > since) || d.from_date < today) continue;
+    if (now - Date.parse(d.seen_at || d.posted_at) > 2 * DAY) { stale++; continue; }
     const w = weekOfRow(d, { settings, catalog });
     const j = judgeListing({ externalId: d.source_ref, resortName: w.resort, unitType: w.unit, sleeps: w.sleeps, from: w.from, to: w.to, nights: w.nights, usdTotal: w.usdTotal, bookingUrl: w.url, usdFees: 0 }, { catalog, cfg, now });
     if (j.cls === 'reject') skipped++;
@@ -247,7 +250,7 @@ export function bestWeeks(rows, { since = 0, now = Date.now(), settings, catalog
     else left++;
   }
   ok.sort((a, b) => b.pct - a.pct || a.usdNightly - b.usdNightly);
-  return { weeks: ok.slice(0, cap), total: ok.length, skipped, left };
+  return { weeks: ok.slice(0, cap), total: ok.length, skipped, left, stale };
 }
 
 /**
@@ -269,6 +272,18 @@ export async function digest({ circle, state, catalog, cfg, now, log, dry, send 
   if (deals.length || rw.weeks.length) result = await mail({ list: [...deals, ...rw.weeks], compose: () => [{ ...digestMail(deals, now, rw.weeks, { more: rw.total - rw.weeks.length, left: rw.left }), items: deals }], flag: 'mailedDigest', state, cfg, log, dry, send, pass });
   if (!dry && !readFailed && !result.failed.length) state.redweekDigestAt = now;
   return { sent: result.length, failed: result.failed, readFailed };
+}
+/**
+ * "Circle weeks right now" for Victor, once, on request (node scout.mjs --weeks-now [--dry]; not on a cron): what the board holds, Interval
+ * first, then RedWeek's and VakayMood's best, mailed to Victor only. A board that cannot be read throws: an error, never an empty list.
+ */
+export async function weeksNow({ circle, catalog, cfg, now, log, dry, send = sendMail, pass = null }) {
+  const settings = await circle.settings(), rows = await circle.boardWeeks({}), lastIv = await circle.lastPostedAt('interval');
+  const of = (src) => rows.filter((r) => r.source === src);
+  const best = (src, cap) => ({ ...bestWeeks(of(src), { since: 0, now, settings, catalog, cfg, cap }), live: of(src).length });
+  const iv = of('interval').map((d) => weekOfRow(d, { settings, catalog }));
+  const m = weeksMail({ redweek: best('redweek', 6), vakaymood: best('vakaymood', 4), interval: { weeks: iv, live: iv.length, lastPostedAt: lastIv }, now });
+  return mail({ list: [m], compose: (l) => [{ ...l[0], items: [] }], flag: 'mailedWeeksNow', state: {}, cfg, log, dry, send, pass });
 }
 /** A non-empty `failed` is a failed run, not a quiet one: the exit code and a line in the log say so. */
 const reportMail = (r, log) => { if (r.failed.length) { process.exitCode = 1; log(`scout: ${r.failed.length} e-mail${r.failed.length === 1 ? '' : 's'} could not be sent (see above)`); } };
@@ -327,7 +342,7 @@ async function main() {
   const rr = await circle.call('/rest/v1/room_types?select=stay_id,bedrooms,rate_factor&active=eq.true&limit=1000');
   if (!rr.ok) throw new Error(`Could not read the room types: ${rr.status}`);
   cfg.rooms = new Map(); for (const r of await rr.json()) (cfg.rooms.get(r.stay_id) || cfg.rooms.set(r.stay_id, []).get(r.stay_id)).push(r);
-  log(`scout: ${has('--digest') ? 'digest' : has('--score') ? 'score' : has('--watch-mail') ? 'watch mail' : has('--rejudge') ? 'rejudge' : 'collect'}${DRY ? ' (dry run)' : ''}, shadow mail ${cfg.shadow ? 'on' : 'OFF'}, ${catalog.size} places in the catalog`);
+  log(`scout: ${has('--digest') ? 'digest' : has('--weeks-now') ? 'weeks now' : has('--score') ? 'score' : has('--watch-mail') ? 'watch mail' : has('--rejudge') ? 'rejudge' : 'collect'}${DRY ? ' (dry run)' : ''}, shadow mail ${cfg.shadow ? 'on' : 'OFF'}, ${catalog.size} places in the catalog`);
 
   try {
   if (has('--collect')) {
@@ -359,6 +374,7 @@ async function main() {
     reportMail(r, log);
     if (r.readFailed) process.exitCode = 1;
   }
+  if (has('--weeks-now')) reportMail(await weeksNow({ circle, catalog, cfg, now, log, dry: DRY }), log);
   if (has('--score')) {
     const week = isoWeek(now);
     const refs = Object.values(state.items).filter((i) => i.ref).map((i) => i.ref);

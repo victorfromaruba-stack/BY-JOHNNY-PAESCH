@@ -119,6 +119,12 @@ export class Circle {
     if (!res.ok) throw new Error(`Could not read the weeks on the board: ${res.status}`);
     return res.json();
   }
+  /** When the newest week from `source` was posted to the board, whatever became of it, or null if none ever was. */
+  async lastPostedAt(source) {
+    const res = await this.call(`/rest/v1/deals?select=posted_at&source=eq.${encodeURIComponent(source)}&order=posted_at.desc&limit=1`);
+    if (!res.ok) throw new Error(`Could not read when ${source} was last posted: ${res.status}`);
+    return (await res.json())[0]?.posted_at || null;
+  }
   /** Take weeks down because their source no longer shows them. Returns how many moved. Needs 20261022_board_freshness.sql. */
   async retireGone(refs, reason) { return this.rpc('retire_deals_gone', { p_refs: refs, p_reason: reason }); }
   /** Take down every watched week not seen for `days` days. Returns how many moved. */

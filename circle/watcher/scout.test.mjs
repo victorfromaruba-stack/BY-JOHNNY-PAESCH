@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFeed } from './scout-feeds.mjs';
 import { statedDates, statedPrice, judgeItem, judgeListing } from './scout-judge.mjs';
-import { sendMail, assertRecipient, digestMail, instantMail, VICTOR, renderEmail, buildMessage, weekItem } from './scout-mail.mjs';
+import { sendMail, assertRecipient, digestMail, instantMail, VICTOR, renderEmail, buildMessage, weekItem, weeksMail, asciiName } from './scout-mail.mjs';
 import { EventEmitter } from 'node:events';
-import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips, mail, bestWeeks, digest } from './scout.mjs';
+import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips, mail, bestWeeks, digest, weeksNow } from './scout.mjs';
 import { asDeal, usdFromPoints } from './judge.mjs';
 import { ATOM, RSS, REDDIT, CHALLENGE } from './fixtures-scout-feeds.mjs';
 
@@ -338,6 +338,7 @@ test('bestWeeks: posted since the last digest, seen lately, not started, a price
   assert.equal(r.total, 4, 'four passed the gate; one was left out by the cap');
   assert.equal(r.skipped, 2, 'the two impossible prices are counted, not silently dropped');
   assert.equal(r.left, 1, 'the week dearer than the Circle\'s own rate is counted as left out');
+  assert.equal(r.stale, 1, 'a week not seen for over 48 hours is counted too, not silently dropped');
   const w = r.weeks[0];
   assert.equal(w.resort, 'Marriott’s Aruba Surf Club');
   assert.equal(w.unit, 'Studio Queen, Garden'); assert.equal(w.sleeps, 4); assert.equal(w.source, 'redweek');
@@ -346,7 +347,7 @@ test('bestWeeks: posted since the last digest, seen lately, not started, a price
   assert.equal(w.ourPrice, 945);
   assert.equal(Math.round(w.pct * 100), 73);
   assert.equal(w.seenMs, Date.parse('2026-11-09T11:50:00Z'));
-  assert.deepEqual(bestWeeks([], OPTS), { weeks: [], total: 0, skipped: 0, left: 0 });
+  assert.deepEqual(bestWeeks([], OPTS), { weeks: [], total: 0, skipped: 0, left: 0, stale: 0 });
 });
 
 test('a board week says how it compares with the Circle\'s own rate, and is honest when it is the dearer one', () => {
@@ -422,4 +423,71 @@ test('digest(): RedWeek goes in, the since-marker moves only after the mail went
   const st3 = emptyState(); g = stage({ rows });
   await g.run(st3, { dry: true });
   assert.equal(g.sent.length, 0); assert.equal(st3.redweekDigestAt, undefined);
+});
+
+// ---------------------------------------------------------------- "Circle weeks right now" (9 Nov 2026: Victor wants to see the new look with real weeks)
+const gw2 = (id, usd, over = {}) => rwRow(id, usd, over);
+test('weeksMail: Interval first and honest when it has none, then RedWeek best first and VakayMood, each with its button; counts of what is on the board in the subject; what was left out is said', () => {
+  const settings = SETTINGS;
+  const wk = (rows, src, cap = 6) => { const r = bestWeeks(rows, { since: 0, now: NOW2, settings, catalog, cfg: GATE, cap }); return { ...r, live: rows.length }; };
+  const rw = wk([gw2('R2', 700), gw2('R3', 800), gw2('DEAR', 1550)]);
+  const vk = wk([gw2('VK1', 900, { source: 'vakaymood', source_ref: 'vakaymood:VK1', source_url: 'https://vakaymood.com/listings/vk1' })]);
+  const m = weeksMail({ redweek: rw, vakaymood: vk, interval: { weeks: [], live: 0, lastPostedAt: '2026-10-26T03:38:37Z' }, now: NOW2 });
+  assert.equal(m.subject, 'Circle weeks right now: 0 Interval, 3 RedWeek, 1 VakayMood, Nov 9');
+  assert.match(m.text, /No Interval weeks on the board/);
+  assert.match(m.text, /The last Interval week was posted on Oct 25, 23:38 Aruba time/);
+  assert.match(m.text, /one week at a time/);
+  assert.ok(m.text.indexOf('INTERVAL') < m.text.indexOf('REDWEEK') || m.text.indexOf('-- Interval --') < m.text.indexOf('-- RedWeek, best first --'), 'Interval comes first');
+  assert.ok(m.html.indexOf('Interval') < m.html.indexOf('RedWeek, best first') && m.html.indexOf('RedWeek, best first') < m.html.indexOf('VakayMood'));
+  assert.ok(m.html.indexOf('posting/R2') < m.html.indexOf('posting/R3'), 'best first');
+  assert.equal((m.html.match(/<a href=/g) || []).length, 3, 'one button per week: two RedWeek, one VakayMood; none for the Interval note');
+  assert.match(m.html, /1 other RedWeek week is left out|1 RedWeek week .*left out/);
+  assert.doesNotMatch(m.html + m.text, /\bavailable\b|\bconfirmed\b|sold out|verified/i);
+  assert.doesNotMatch(m.subject, /[^\x20-\x7e]/);
+  // with an Interval week on the board it is shown as a week price, and the "no weeks" card is gone
+  const iv = weeksMail({ redweek: rw, vakaymood: vk, now: NOW2, interval: { live: 1, lastPostedAt: '2026-11-09T10:00:00Z', weeks: [{ resort: 'Radisson Blu Aruba', unit: '', sleeps: null, from: '2026-12-01', to: '2026-12-08', nights: 7, usdTotal: 633.46, usdNightly: 90.49, retail: 0, source: 'interval', seenMs: NOW2 - 3600e3, url: 'https://vip.intervalworld.com/x' }] } });
+  assert.match(iv.subject, /1 Interval, 3 RedWeek/);
+  assert.doesNotMatch(iv.text, /No Interval weeks/);
+  assert.match(iv.text, /\$633/);
+  assert.match(iv.text, /whole weeks/);
+  assert.doesNotMatch(iv.text, /\$90 a night/);
+});
+
+test('weeksNow(): reads the board, mails Victor the one list, says nothing is sent on a dry run, and a board it cannot read is an error, not an empty list', async () => {
+  const rows = [rwRow('R2', 700), rwRow('R3', 800), rwRow('OLD', 700, { seen_at: '2026-11-04T09:00:00Z' }), rwRow('VK1', 900, { source: 'vakaymood', source_ref: 'vakaymood:VK1', source_url: 'https://vakaymood.com/listings/vk1' })];
+  const sent = [];
+  const circle = { settings: async () => SETTINGS, boardWeeks: async () => rows, lastPostedAt: async () => '2026-10-26T03:38:37Z' };
+  const send = async (m) => { sent.push(m); return { subject: m.subject, log: [] }; };
+  const r = await weeksNow({ circle, catalog, cfg: { shadow: true, ...GATE }, now: NOW2, log: () => {}, dry: false, send, pass: 'x' });
+  assert.equal(r.length, 1); assert.equal(r.failed.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].subject, 'Circle weeks right now: 0 Interval, 3 RedWeek, 1 VakayMood, Nov 9');
+  assert.ok(sent[0].html && sent[0].text);
+  assert.match(sent[0].text, /1 week .*last seen more than two days ago/, 'the stale one is mentioned, not silently left out');
+  sent.length = 0;
+  await weeksNow({ circle, catalog, cfg: { shadow: true, ...GATE }, now: NOW2, log: () => {}, dry: true, send, pass: 'x' });
+  assert.equal(sent.length, 0, 'a dry run sends nothing');
+  await assert.rejects(weeksNow({ circle: { ...circle, boardWeeks: async () => { throw new Error('board said 503'); } }, catalog, cfg: { shadow: true, ...GATE }, now: NOW2, log: () => {}, dry: false, send, pass: 'x' }), /board said 503/);
+});
+
+// 9 Nov 2026: the fare watch sends through here too, and a flight alert must not arrive from "Inner Hotel Circle deal scout".
+test('the From name is the Circle\'s by default, can be set by the caller, and stays plain ASCII on one line whatever it is given', () => {
+  const base = { from: VICTOR, to: VICTOR, subject: 'Flights', text: 't', date: new Date('2026-11-09T12:00:00Z'), id: 'x1' };
+  const fromLine = (m) => m.split('\r\n').find((l) => /^From:/.test(l));
+  assert.equal(fromLine(buildMessage(base)), `From: Inner Hotel Circle deal scout <${VICTOR}>`, 'unchanged for Circle mail');
+  assert.equal(fromLine(buildMessage({ ...base, fromName: 'Muddy' })), `From: Muddy <${VICTOR}>`);
+  assert.equal(fromLine(buildMessage({ ...base, fromName: 'Müddy' })), `From: Muddy <${VICTOR}>`, 'accents folded, never sent raw');
+  const hostile = buildMessage({ ...base, fromName: 'Muddy\r\nBcc: x@y.z', html: '<p>h</p>' });
+  assert.equal(hostile.split('\r\n').filter((l) => /^From:/.test(l)).length, 1);
+  assert.ok(!hostile.split('\r\n').some((l) => /^Bcc:/i.test(l)), 'a line break in the name cannot add a header');
+  assert.equal(fromLine(buildMessage({ ...base, fromName: 'Muddy <evil@x.z>, "Boss"' })), `From: Muddy evilxz Boss <${VICTOR}>`, 'nothing that could add an address or break the name');
+  assert.equal(fromLine(buildMessage({ ...base, fromName: '☃☃' })), `From: Inner Hotel Circle deal scout <${VICTOR}>`, 'a name with nothing ASCII in it falls back to the default');
+  assert.equal(asciiName('  Muddy   Mail  '), 'Muddy Mail');
+});
+test('sendMail puts the name on the wire', async () => {
+  for (const [fromName, want] of [[undefined, /^From: Inner Hotel Circle deal scout </m], ['Muddy', /^From: Muddy </m]]) {
+    const { sock, written } = fakeSmtp();
+    await sendMail({ to: VICTOR, subject: 'Flights', text: 'plain', fromName, pass: 'x', connect: () => sock, upgrade: () => sock });
+    assert.match(written.join(''), want);
+  }
 });
