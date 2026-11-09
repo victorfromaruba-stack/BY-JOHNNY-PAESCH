@@ -6,8 +6,11 @@ resort's public rate on the board — so Victor and Ian can book it the same day
 It does not check Interval, and that is a decision rather than an unfinished job — see
 *Interval, and where it stops*.
 
-Runs on Victor's VPS. Nothing about it lives in this repository except the code: every
-credential is read from `.env` on that machine.
+Runs on the main server (the box named `Victor`) as `hunto-watcher.service`, in `/root/circle/circle/watcher`,
+since 22 Oct 2026. Victor's VPS (100.122.79.25) only fetches RedWeek's pages twice a day (`vps/fetch.mjs`) for
+the watcher to pull. Nothing about the watcher lives in this repository except the code: every credential is read
+from `.env` and the locked box on the server. Node does not reload code: after changing a `.mjs` file here,
+`systemctl restart hunto-watcher` (a restart does not re-read RedWeek, and taps and scan state are on disk).
 
 ## What it does
 
