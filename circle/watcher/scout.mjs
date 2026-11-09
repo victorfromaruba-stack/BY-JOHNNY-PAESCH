@@ -203,7 +203,7 @@ export async function mail({ list, compose, flag, state, cfg, log, dry, send = s
     // It is counted and said, and main() turns a non-empty `failed` into a non-zero exit - never swallowed.
     try {
       pass ||= appPassword();
-      const r = await send({ to: VICTOR, subject: m.subject, text: m.text, pass, shadow: cfg.shadow });
+      const r = await send({ to: VICTOR, subject: m.subject, text: m.text, html: m.html, pass, shadow: cfg.shadow });
       sent.push(r); log(`  e-mailed ${VICTOR}: ${r.subject}`); for (const l of r.log) log(`    smtp ${l}`);
       for (const i of m.items) i[flag] = Date.now();
     } catch (e) {

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFeed } from './scout-feeds.mjs';
 import { statedDates, statedPrice, judgeItem, judgeListing } from './scout-judge.mjs';
-import { sendMail, assertRecipient, digestMail, instantMail, VICTOR } from './scout-mail.mjs';
+import { sendMail, assertRecipient, digestMail, instantMail, VICTOR, renderEmail, buildMessage, weekItem } from './scout-mail.mjs';
+import { EventEmitter } from 'node:events';
 import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips, mail } from './scout.mjs';
 import { ATOM, RSS, REDDIT, CHALLENGE } from './fixtures-scout-feeds.mjs';
 
@@ -179,4 +180,123 @@ test('one mail that cannot be sent does not stop the ones behind it, and the fai
   assert.equal(r.failed.length, 1);
   assert.match(r.failed[0].error, /plain ASCII/);
   assert.ok(lines.some((l) => /NOT sent.*s1.*plain ASCII/.test(l)), 'and it is said in the log');
+});
+
+// ---------------------------------------------------------------- the look (9 Nov 2026: "I want clean e-mail, professional looking")
+const ITEM = { heading: 'Barceló Aruba', lines: ['7 nights, Dec 19 to Dec 26', '$476 a night, against $6,247 at the public rate'], price: '$3,333', note: 'for the stay, 47% under the public rate', link: 'https://vakaymood.com/listings/x', linkLabel: 'Open on VakayMood' };
+
+test('renderEmail: a light 600 px card layout in the system font, a big price and ONE button per item, and nothing that tracks or loads from elsewhere', () => {
+  const { html, text } = renderEmail({ title: 'Circle weeks', intro: 'Two weeks.', items: [{ heading: 'RedWeek' }, ITEM, { ...ITEM, heading: 'Second', link: 'https://www.redweek.com/posting/R1' }], footer: 'Only to you.' });
+  assert.match(html, /^<!doctype html>/);
+  assert.match(html, /max-width:600px/);
+  assert.match(html, /-apple-system/);
+  assert.match(html, /name="viewport"/, 'readable on a phone');
+  assert.equal((html.match(/<a href=/g) || []).length, 2, 'one button per item, none for the section label');
+  assert.match(html, /font-size:34px[^>]*>\$3,333</, 'the price is the biggest thing in the card');
+  assert.match(html, /Open on VakayMood/);
+  assert.match(html, /Barceló Aruba/, 'the real name is kept');
+  assert.doesNotMatch(html, /<img|<script|<link|@import|url\(|<iframe|<form/i, 'no tracking pixel, no remote font, no script');
+  assert.doesNotMatch(html.replace(/https:\/\/(vakaymood\.com|www\.redweek\.com)[^"]*/g, ''), /https?:\/\//, 'the only addresses in it are the ones passed in');
+  assert.deepEqual([...new Set(html.match(/#[0-9a-f]{6}\b/gi).map((c) => c.toLowerCase()))].filter((c) => !['#1d1d1f', '#424245', '#6e6e73', '#86868b', '#f5f5f7', '#ffffff', '#e8e8ed'].includes(c)), ['#0071e3'], 'greys and ONE accent');
+  for (const w of ['Circle weeks', 'Two weeks.', 'RedWeek', 'Barceló Aruba', '$3,333', 'https://vakaymood.com/listings/x', 'Only to you.']) assert.ok(text.includes(w), `the plain text carries ${w}`);
+});
+
+test('renderEmail: everything passed in is escaped, and only web addresses become links or pictures', () => {
+  const { html } = renderEmail({ title: '<b>T</b>', intro: 'a & b', items: [{ heading: '<script>alert(1)</script>', lines: ['"quoted" <i>x</i>'], price: '$1', link: 'javascript:alert(1)' }, { heading: 'ok', link: 'https://x.test/a"onmouseover="y', image: 'data:image/png;base64,AAA' }], footer: '' });
+  assert.doesNotMatch(html, /<script|<b>|<i>|javascript:|onmouseover=|data:image/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /a &amp; b/);
+  assert.equal((html.match(/<a href=/g) || []).length, 0, 'an address that is not plain http(s) is not a link');
+  const withImage = renderEmail({ title: 't', items: [{ heading: 'p', image: 'https://img.test/p.jpg' }] }).html;
+  assert.match(withImage, /<img src="https:\/\/img\.test\/p\.jpg"/);
+});
+
+const unwrap = (b64) => Buffer.from(b64.replace(/\s+/g, ''), 'base64').toString('utf8').replace(/\r\n/g, '\n');
+test('buildMessage: with html it is multipart/alternative, plain text first and HTML last, both intact; without html it is the single plain part it always was', () => {
+  const base = { from: VICTOR, to: VICTOR, subject: 'Circle test', text: 'plain words\nsecond line ó', date: new Date('2026-11-09T12:00:00Z'), id: 'abc123' };
+  const single = buildMessage(base);
+  assert.match(single, /Content-Type: text\/plain; charset=utf-8/);
+  assert.doesNotMatch(single, /multipart/);
+  assert.equal(unwrap(single.split('\r\n\r\n')[1]), base.text);
+  const html = '<p>café — $3,333</p>';
+  const multi = buildMessage({ ...base, html });
+  assert.match(multi, /Content-Type: multipart\/alternative; boundary="circle-abc123"/);
+  const parts = multi.split('--circle-abc123').slice(1);
+  assert.equal(parts.at(-1).trim(), '--', 'the boundary is closed');
+  const [plain, rich] = parts.slice(0, 2);
+  assert.match(plain, /Content-Type: text\/plain; charset=utf-8/);
+  assert.match(rich, /Content-Type: text\/html; charset=utf-8/);
+  assert.equal(unwrap(plain.split('\r\n\r\n')[1]), base.text, 'the plain text is kept whole');
+  assert.equal(unwrap(rich.split('\r\n\r\n')[1]), html);
+  assert.ok(multi.indexOf('text/plain') < multi.indexOf('text/html'), 'HTML last: that is the one a mail app shows');
+});
+
+/** A scripted SMTP server on a fake socket: enough of the conversation for sendMail to run end to end. */
+function fakeSmtp() {
+  const sock = new EventEmitter(), written = [];
+  let data = false;
+  const say = (r) => setImmediate(() => sock.emit('data', r));
+  sock.setTimeout = () => {}; sock.destroy = () => {};
+  sock.write = (chunk) => {
+    const s = String(chunk); written.push(s);
+    if (data) { if (s.endsWith('\r\n.\r\n')) { data = false; say('250 2.0.0 OK fake-queued\r\n'); } return; }
+    const cmd = s.trim().split(' ')[0].toUpperCase();
+    if (cmd === 'EHLO') say('250-fake\r\n250 AUTH PLAIN\r\n'); else if (cmd === 'STARTTLS') say('220 ready\r\n'); else if (cmd === 'AUTH') say('235 ok\r\n');
+    else if (cmd === 'MAIL' || cmd === 'RCPT') say('250 ok\r\n'); else if (cmd === 'DATA') { data = true; say('354 go\r\n'); } else if (cmd === 'QUIT') say('221 bye\r\n');
+  };
+  setImmediate(() => sock.emit('data', '220 hello\r\n'));
+  return { sock, written };
+}
+test('sendMail carries the HTML: one message, both parts, the server\'s 250 in the log; without html nothing changes', async () => {
+  for (const html of [null, '<p>hello</p>']) {
+    const { sock, written } = fakeSmtp();
+    const r = await sendMail({ to: VICTOR, subject: 'Circle test', text: 'plain words', html, pass: 'x', connect: () => sock, upgrade: () => sock });
+    const wire = written.join('');
+    assert.equal(/multipart\/alternative/.test(wire), !!html);
+    assert.match(wire, /Content-Type: text\/plain; charset=utf-8/, 'the plain text is always there');
+    assert.equal(/text\/html/.test(wire), !!html);
+    assert.ok(r.log.some((l) => /S: 250 2\.0\.0 OK fake-queued/.test(l)));
+    assert.ok(!wire.includes('x\r\n') || !/AUTH PLAIN x/.test(wire), 'the password never travels in the clear');
+  }
+});
+
+test('the instant mail and the digest carry an HTML version of the same facts, and a hostile name in a listing cannot break it', () => {
+  const d = { src: 'vakaymood', first: NOW, last: NOW, cls: 'great', pct: 0.466, onBoard: true, url: 'https://v.test/2',
+    find: { source: 'vakaymood', resortName: 'Barceló <b>Aruba</b>', unit: '2 Bedroom', from: '2026-12-19', to: '2026-12-26', nights: 7, usdTotal: 3000, usdNightly: 429, retailPrice: 5600, fees: 0, url: 'https://v.test/2' } };
+  for (const m of [instantMail(d), digestMail([d], NOW)]) {
+    assert.ok(m.html && m.text, 'both versions');
+    assert.match(m.html, /\$3,000/);
+    assert.match(m.html, /href="https:\/\/v\.test\/2"/);
+    assert.match(m.html, /Barceló &lt;b&gt;Aruba&lt;\/b&gt;/);
+    assert.match(m.html, /That was then: it has to be checked again/);
+    assert.doesNotMatch(m.html, /\bavailable\b|\bconfirmed\b|sold out|verified/i, 'the HTML never claims availability either');
+    assert.doesNotMatch(m.subject, /[^\x20-\x7e]/);
+  }
+  assert.match(instantMail(d).text, /A big one\./, 'and the plain text is the one it was');
+});
+
+test('a board week is shown with its source named properly, whole-week prices for Interval, and an old sighting in words', () => {
+  const NOW2 = Date.parse('2026-11-09T14:00:00Z');
+  const w = { resort: 'Barceló Aruba', unit: '1 Bedroom Unit', sleeps: 4, from: '2026-12-19', to: '2026-12-26', nights: 7, usdTotal: 3077, usdNightly: 440, retail: 4900, source: 'redweek', seenMs: NOW2 - 3 * 3600e3, url: 'https://www.redweek.com/posting/R1' };
+  const it = weekItem(w, NOW2);
+  assert.equal(it.linkLabel, 'Open on RedWeek');
+  assert.match(it.lines.join(' '), /From RedWeek, last seen Nov 9, 07:00 Aruba time/);
+  assert.equal(it.price, '$3,077');
+  assert.equal(it.note, 'for the week, 37% under the public rate');
+  assert.match(it.lines[1], /\$440 a night, against \$4,900 at the public rate/);
+  const iv = weekItem({ ...w, source: 'interval', usdNightly: 440 }, NOW2);
+  assert.doesNotMatch(iv.lines.join(' '), /a night/, 'Interval sells whole weeks: no nightly rate is shown for something that cannot be booked nightly');
+  assert.match(iv.lines.join(' '), /whole weeks/);
+  assert.match(iv.lines.join(' '), /From Interval/);
+  const old = weekItem({ ...w, seenMs: NOW2 - 5 * 864e5 }, NOW2);
+  assert.match(old.lines.join(' '), /last seen 5 days ago/);
+});
+
+test('mail() hands the HTML to the sender along with the plain text, and a message without HTML still goes as plain text', async () => {
+  const seen = [];
+  const send = async (m) => { seen.push(m); return { subject: m.subject, log: [] }; };
+  const items = [{ n: 1 }, { n: 2 }];
+  const compose = (l) => l.map((i) => (i.n === 1 ? { subject: 's1', text: 't1', html: '<p>h1</p>', items: [i] } : { subject: 's2', text: 't2', items: [i] }));
+  await mail({ list: items, compose, flag: 'mailedInstant', state: {}, cfg: { shadow: true }, log: () => {}, dry: false, send, pass: 'x' });
+  assert.deepEqual(seen.map((m) => [m.subject, m.text, m.html ?? null]), [['s1', 't1', '<p>h1</p>'], ['s2', 't2', null]]);
 });
