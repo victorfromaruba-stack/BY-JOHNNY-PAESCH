@@ -16,3 +16,5 @@ circle/watcher/.interval-scan.json
 circle/watcher/.interval-session.json
 circle/watcher/.vps-redweek/
 circle/watcher/.scout-state.json
+circle/watcher/.interval-last-failure.json
+circle/watcher/.scout-super.json

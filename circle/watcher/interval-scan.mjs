@@ -30,6 +30,7 @@
 // be read FAILS CLOSED: the caps live in it, so a lost counter must mean "not now", never "zero".
 
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { sameName } from './redweek.mjs';
 import { readsAsSignedIn } from './interval.mjs';
 import { parseGetaways, pageStats, reachedNearby, PAGE_ROWS } from './interval-getaways.mjs';
@@ -222,6 +223,32 @@ export function classify(snap = {}) {
   return { signedIn: false, said: (SAID_NO.exec(words) || [])[0] || null };
 }
 
+/**
+ * A search failed. What to do with it: `snap` is what the page shows now (null when there is no page left to look at).
+ * A wall on that page is a full stop whatever else is true. Otherwise a failure after a search that worked keeps the weeks
+ * the earlier ones read and says how far they got (`coversTo`: the date the failed search was to start from); a first search
+ * that fails read nothing, so there is nothing to keep. 8 Nov 2026: two rounds read, the third's click timed out, and every
+ * week was thrown away - the board got nothing and nothing said what Interval had shown.
+ */
+export function afterFailure({ err, searches, cursor, snap = null }) {
+  if (err instanceof IntervalStop) return { rethrow: err };
+  const v = snap ? classify(snap) : {};
+  if (v.stop) return { rethrow: new IntervalStop(v.stop) };
+  if (!searches) return { rethrow: err };
+  return { partial: String(err?.message || err).split('\n')[0].slice(0, 240), coversTo: cursor };
+}
+
+/** What the page showed when a search failed, for a person to read: private, in a file, and only the path of the address (no query, no session id) in the log. */
+const cleanUrl = (u) => String(u || '').replace(/;jsessionid=[^?&#/]*/ig, '').slice(0, 200);
+const pathOf = (u) => { try { return new URL(cleanUrl(u)).pathname; } catch { return ''; } };
+function noteFailure(file, { at, code, search, err, snap }) {
+  try {
+    writeFileSync(file, JSON.stringify({ at, scan: code, search, error: String(err?.message || err).split('\n')[0].slice(0, 240),
+      url: cleanUrl(snap?.url), title: snap?.title ?? null, text: String(snap?.text || '').replace(/\s+/g, ' ').slice(0, 800),
+      captcha: !!snap?.captcha, holding: !!snap?.holding }, null, 1), { mode: 0o600 });
+  } catch { /* a diagnostic: it is never the reason a scan fails */ }
+}
+
 // ---------------------------------------------------------------- weeks, as finds
 /** This resort's weeks off a Getaways results page: its own code, never the "areas surrounding" ones. */
 export const weeksFor = (html, code) => parseGetaways(html).filter((w) => w.code === code && !w.nearby);
@@ -382,19 +409,34 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
         if (!v.signedIn) { session.forget(); throw new Soft('the session was signed out by the time the search ran'); }
       };
       const found = new Map(), placeless = [];
-      let weeks = 0, searches = 0, cursor = plan.from, coversTo = plan.to;
+      let weeks = 0, searches = 0, cursor = plan.from, coversTo = plan.to, partial = null;
+      const failFile = join(dirname(stateFile), '.interval-last-failure.json');
       log(`  Interval: searching ${code === ARUBA ? 'Aruba' : code} for ${plan.from} to ${plan.to}${plan.asked ? '' : ' (no dates were given)'}`);
       for (;;) {
-        const pages = [await search(session, { from: cursor, to: plan.to })];
-        check(pages[0]);
-        if (searches === 0) await session.save();
-        // The island-wide read can run to several pages of ten resorts. Follow the page's own "Next Page" while the
-        // places are still the ones asked for — never into "Areas Surrounding" — and never past the page cap.
-        while (paged && pages.length < SCAN.maxPages && !reachedNearby(pages.at(-1).html)) {
-          const more = await session.nextPage();
-          if (!more) break;
-          check(more);
-          pages.push(more);
+        let pages;
+        try {
+          pages = [await search(session, { from: cursor, to: plan.to })];
+          check(pages[0]);
+          if (searches === 0) await session.save();
+          // The island-wide read can run to several pages of ten resorts. Follow the page's own "Next Page" while the
+          // places are still the ones asked for — never into "Areas Surrounding" — and never past the page cap.
+          while (paged && pages.length < SCAN.maxPages && !reachedNearby(pages.at(-1).html)) {
+            const more = await session.nextPage();
+            if (!more) break;
+            check(more);
+            pages.push(more);
+          }
+        } catch (err) {
+          // Look at the page before calling this soft (a wall is a full stop), write down what it showed, and keep the weeks
+          // the searches before this one read. The searches that did not finish are not counted and claim nothing.
+          const snap = await Promise.resolve(session.snap?.()).catch(() => null);
+          noteFailure(failFile, { at: new Date(t).toISOString(), code, search: searches + 1, err, snap });
+          if (snap) log(`  Interval: the page when it failed was ${pathOf(snap.url) || '(no address)'} "${String(snap.title || '').slice(0, 60)}" — what it said is in ${failFile}`);
+          const f = afterFailure({ err, searches, cursor, snap });
+          if (f.rethrow) throw f.rethrow;
+          partial = f.partial; coversTo = f.coversTo;
+          log(`  Interval: search ${searches + 1} failed (${partial}) — keeping the ${weeks} week${weeks === 1 ? '' : 's'} the first ${searches} read`);
+          break;
         }
         searches++;
         for (const pg of pages) {
@@ -421,9 +463,9 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
       try { if (finds.length) out = await post({ finds, catalog }) || out; }
       catch (err) { throw new Soft(`Interval was read (${weeks} week${weeks === 1 ? '' : 's'}) but the board would not take them: ${err.message}`); }
       const wasUp = state.cardUp; state.cardUp = false;
-      record({ ok: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, searches, covers: { from: plan.from, to: coversTo } });
+      record({ ok: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, searches, covers: { from: plan.from, to: coversTo }, ...(partial ? { partial } : {}) });
       if (wasUp) await onGood();
-      return { ran: true, covered: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, unplaced: unplaced.length, searches, window: { from: plan.from, to: plan.to } };
+      return { ran: true, covered: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, unplaced: unplaced.length, searches, window: { from: plan.from, to: plan.to }, ...(partial ? { partial } : {}) };
     } catch (err) {
       if (err instanceof IntervalStop) {
         writeStop(err.message);

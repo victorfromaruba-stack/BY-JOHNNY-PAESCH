@@ -21,11 +21,11 @@ import http from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync, existsSync, statSync, unlinkSync, rmSync } from 'node:fs';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import {
   IV_CAPS, INTERVAL_ARUBA, codeFor, emptyIvState, loadIvState, saveIvState, decideScan, noteScan, decideSignIn, noteSignIn,
   useIntervalStopFile, intervalStopped, classify, WALL, weeksFor, toFinds, makeIntervalScanner, makeStopAnnouncer,
-  SCAN, planWindow, nextCursor, saturated,
+  SCAN, planWindow, nextCursor, saturated, afterFailure, IntervalStop,
 } from './interval-scan.mjs';
 import { pageStats, reachedNearby, PAGE_ROWS } from './interval-getaways.mjs';
 import { IntervalSession, readBox, UA, launchOptions, contextOptions, isHolding } from './interval-session.mjs';
@@ -905,6 +905,54 @@ test('a wall on a LATER search stops everything, the same as on the first', e2e,
     const hits = w.iv.S.hits.length;
     await w.tap(RBK, min(40), { from: '2026-11-01', to: '2026-12-15' });
     assert.equal(w.iv.S.hits.length, hits, 'and nothing asks Interval again');
+  } finally { w.close(); }
+});
+
+// 8 Nov 2026, 21:16-21:17 Aruba: a member opened Stays, the scan signed in, read two rounds of Aruba results, and on the third search a click
+// timed out. The error threw away the weeks the first two searches had read, so the board got nothing, and nothing said what the page showed.
+test('afterFailure: a wall on the page is a full stop; a first search that fails read nothing; a later one keeps what the earlier ones read', () => {
+  const click = new Error('locator.click: Timeout 45000ms exceeded.\n  - waiting for element to be visible');
+  const plain = { status: 200, title: 'VIP Gold', text: 'Find a Getaway', html: '' };
+  const wall = { status: 200, title: 'Access Denied', text: 'Access denied. Pardon our interruption', html: '' };
+  assert.ok(afterFailure({ err: click, searches: 2, cursor: '2026-12-01', snap: wall }).rethrow instanceof IntervalStop, 'a wall on the page, found after the failure, is still a full stop');
+  assert.ok(afterFailure({ err: new IntervalStop('Interval answered 403'), searches: 2, cursor: '2026-12-01', snap: plain }).rethrow instanceof IntervalStop, 'a stop stays a stop');
+  assert.equal(afterFailure({ err: click, searches: 0, cursor: '2026-11-01', snap: plain }).rethrow, click, 'the first search failing read nothing: nothing to keep');
+  assert.deepEqual(afterFailure({ err: click, searches: 2, cursor: '2026-12-01', snap: plain }), { partial: 'locator.click: Timeout 45000ms exceeded.', coversTo: '2026-12-01' });
+  assert.deepEqual(afterFailure({ err: click, searches: 1, cursor: '2026-11-15', snap: null }).coversTo, '2026-11-15', 'no page left to look at is not a wall');
+});
+
+const mdy = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
+test('A SEARCH THAT FAILS AFTER OTHERS WORKED keeps the weeks they read: they are posted, covered only as far as they got, and the page at the failure is written down', e2e, async () => {
+  const w = await world();
+  const at = (n) => w.clock.t + n * 864e5, ymd = (n) => new Date(at(n)).toISOString().slice(0, 10);   // relative to the test clock, so this test cannot rot
+  const P1 = gw([['RBK', RBK_NAME, [[mdy(at(20)), mdy(at(27)), '1,500.00'], [mdy(at(27)), mdy(at(34)), '1,520.00'], [mdy(at(34)), mdy(at(41)), '1,540.00']]]]);
+  // The second round is full again, so a third is wanted, but the page it was made from has no search form: the third search cannot be made.
+  const P2 = gw([['RBK', RBK_NAME, [[mdy(at(34)), mdy(at(41)), '1,540.00'], [mdy(at(41)), mdy(at(48)), '1,560.00'], [mdy(at(48)), mdy(at(55)), '1,580.00']]]]).replace(/<form name="SearchForm"[\s\S]*?<\/form>/, '');
+  assert.doesNotMatch(P2, /SearchForm/);
+  w.iv.S.pages = [P1, P2];
+  try {
+    const row = (await w.tap(RBK, 0, { from: ymd(20), to: ymd(60) }))[0];
+    assert.equal(row.scan.ran, true, row.scan.why);
+    assert.equal(w.iv.S.searches.length, 2, 'two searches worked; the third could not be made');
+    assert.deepEqual(w.sb.S.posts.map((p) => p.p_from).sort(), [ymd(20), ymd(27), ymd(34), ymd(41), ymd(48)], 'every week the two rounds read reached the board, once');
+    assert.equal(row.scan.posted, 5);
+    assert.equal(row.scan.covered, true, 'Interval was read, so the Grab nudge is not sent for it');
+    assert.match(row.scan.partial, /Getaways search form is not on/);
+    const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
+    assert.equal(st.last.RBK.ok, true);
+    assert.deepEqual(st.last.RBK.covers, { from: ymd(20), to: ymd(48) }, 'and it claims no further than the date the failed search was to start from');
+    assert.equal(st.last.RBK.searches, 2);
+    assert.match(st.last.RBK.partial, /Getaways search form is not on/);
+    assert.ok(w.lines.some((l) => /search 3 failed.*keeping the 6 weeks the first 2 read/.test(l)), w.lines.join('\n'));
+    // What the page showed is written down for a person, privately - and not in the log.
+    const f = join(dirname(w.stateFile), '.interval-last-failure.json');
+    assert.ok(existsSync(f), 'the failure note exists');
+    assert.equal(statSync(f).mode & 0o777, 0o600);
+    const note = JSON.parse(readFileSync(f, 'utf8'));
+    assert.match(note.error, /Getaways search form is not on/);
+    assert.equal(note.search, 3);
+    assert.ok(note.url && note.title !== undefined && typeof note.text === 'string');
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /JSESSIONID|password|jsessionid/i);
   } finally { w.close(); }
 });
 
