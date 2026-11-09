@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { parseFeed } from './scout-feeds.mjs';
 import { statedDates, statedPrice, judgeItem, judgeListing } from './scout-judge.mjs';
 import { sendMail, assertRecipient, digestMail, instantMail, VICTOR } from './scout-mail.mjs';
-import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips } from './scout.mjs';
+import { collect, readFeed, emptyState, stopSource, stopped, scores, isoWeek, forDigest, instants, tipText, sendTips, mail } from './scout.mjs';
 import { ATOM, RSS, REDDIT, CHALLENGE } from './fixtures-scout-feeds.mjs';
 
 const SURF = 'a1b2c3d4-0000-4000-8000-000000000001';
@@ -148,4 +148,35 @@ test('score file counts per source and the ISO week', () => {
   const s = scores(state, isoWeek(NOW), { taps: [{ stay: SURF, at: new Date(NOW + 60e3).toISOString() }, { stay: 'other', at: new Date(NOW + 60e3).toISOString() }] }).travelzoo;
   assert.equal(s.stay_taps_after_posting, 1); assert.equal(s.retired_within_48h, 1); assert.equal(s.hit_rate, 0.2);
   assert.equal(isoWeek(Date.parse('2026-10-23T14:00:00Z')), '2026-W43');
+});
+
+// 8 Nov 2026: a deal at "Barcelo" (o with an acute accent) made instantMail put a non-ASCII character in the subject, the guard in
+// sendMail refused it, and the whole collect run died before it sent anything - twice a day from 27 Oct. The old test only matched
+// a regex on the composed subject and never sent it through the guard, so it could not see this.
+test('an accented resort name still gets its alert: the subject is plain ASCII at the source, the body keeps the real name, and the guard still refuses a bad subject', async () => {
+  const d = { src: 'vakaymood', first: NOW, last: NOW, cls: 'great', pct: 0.466, onBoard: true, url: 'https://v.test/2',
+    find: { source: 'vakaymood', resortName: 'Barcel\u00f3 Aruba', unit: '2 Bedroom', from: '2026-12-19', to: '2026-12-26', nights: 7, usdTotal: 3000, usdNightly: 429, retailPrice: 5600, fees: 0, url: 'https://v.test/2' } };
+  const m = instantMail(d);
+  assert.match(m.subject, /^Circle deal: Barcelo Aruba, Dec 19 to Dec 26, 47% under public$/);
+  assert.doesNotMatch(m.subject, /[^\x20-\x7e]/, 'no character outside plain ASCII');
+  assert.match(m.text, /Barcel\u00f3 Aruba/, 'the body keeps the real name');
+  const connect = () => { throw new Error('connected'); };
+  await assert.rejects(sendMail({ to: VICTOR, subject: m.subject, text: m.text, pass: 'x', connect }), /connected/, 'the composed subject gets past the real guard');
+  await assert.rejects(sendMail({ to: VICTOR, subject: 'Circle deal: Barcel\u00f3', text: 't', pass: 'x', connect }), /plain ASCII/, 'the guard is still there');
+  // every other subject the scout composes from data goes the same way
+  assert.doesNotMatch(digestMail([{ ...d, cls: 'great' }], NOW).subject, /[^\x20-\x7e]/);
+});
+
+test('one mail that cannot be sent does not stop the ones behind it, and the failure is reported rather than swallowed', async () => {
+  const a = { n: 1 }, b = { n: 2 };
+  const compose = (l) => l.map((i) => ({ subject: `s${i.n}`, text: 't', items: [i] }));
+  const sentSubjects = [], lines = [];
+  const send = async ({ subject }) => { if (subject === 's1') throw new Error('subject must be plain ASCII on one line'); sentSubjects.push(subject); return { subject, log: [] }; };
+  const r = await mail({ list: [a, b], compose, flag: 'mailedInstant', state: {}, cfg: { shadow: true }, log: (l) => lines.push(l), dry: false, send, pass: 'x' });
+  assert.deepEqual(sentSubjects, ['s2'], 'the second mail still went');
+  assert.equal(a.mailedInstant, undefined, 'the one that failed is not marked as sent');
+  assert.ok(b.mailedInstant, 'the one that went is');
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0].error, /plain ASCII/);
+  assert.ok(lines.some((l) => /NOT sent.*s1.*plain ASCII/.test(l)), 'and it is said in the log');
 });

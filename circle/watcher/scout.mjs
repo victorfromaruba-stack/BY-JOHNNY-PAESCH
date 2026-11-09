@@ -194,19 +194,27 @@ export function boxSecret(name) {
 export const appPassword = () => boxSecret('circle');
 
 /** Mail `list` (state items) with `compose`; mark them with `flag`. Shadow mode sends Victor only. */
-async function mail({ list, compose, flag, state, cfg, log, dry, send = sendMail }) {
-  if (!list.length) return [];
-  const sent = [];
-  let pass = null;
+export async function mail({ list, compose, flag, state, cfg, log, dry, send = sendMail, pass = null }) {
+  const sent = Object.assign([], { failed: [] });      // the failures travel with the result: "sent nothing" and "could not send" are different answers
+  if (!list.length) return sent;
   for (const m of compose(list)) {
     if (dry) { log(`  would e-mail ${VICTOR}: ${m.subject}`); continue; }
-    pass ||= appPassword();
-    const r = await send({ to: VICTOR, subject: m.subject, text: m.text, pass, shadow: cfg.shadow });
-    sent.push(r); log(`  e-mailed ${VICTOR}: ${r.subject}`); for (const l of r.log) log(`    smtp ${l}`);
-    for (const i of m.items) i[flag] = Date.now();
+    // One mail that cannot go must not stop the ones behind it: a single refused subject sat in front of every alert for 12 days.
+    // It is counted and said, and main() turns a non-empty `failed` into a non-zero exit - never swallowed.
+    try {
+      pass ||= appPassword();
+      const r = await send({ to: VICTOR, subject: m.subject, text: m.text, pass, shadow: cfg.shadow });
+      sent.push(r); log(`  e-mailed ${VICTOR}: ${r.subject}`); for (const l of r.log) log(`    smtp ${l}`);
+      for (const i of m.items) i[flag] = Date.now();
+    } catch (e) {
+      sent.failed.push({ subject: m.subject, error: e.message });
+      log(`  e-mail NOT sent (${m.subject}): ${e.message}`);
+    }
   }
   return sent;
 }
+/** A non-empty `failed` is a failed run, not a quiet one: the exit code and a line in the log say so. */
+const reportMail = (r, log) => { if (r.failed.length) { process.exitCode = 1; log(`scout: ${r.failed.length} e-mail${r.failed.length === 1 ? '' : 's'} could not be sent (see above)`); } };
 export const instants = (items) => items.filter((i) => i.cls === 'great' && i.onBoard && !i.mailedInstant && !i.goneAt && i.find.from >= arubaToday()).sort((a, b) => b.pct - a.pct).slice(0, MAX_INSTANT);
 export const forDigest = (state, now = Date.now()) => Object.values(state.items).filter((i) => (i.cls === 'great' || i.cls === 'good') && i.onBoard && !i.mailedDigest && !i.mailedInstant && !i.goneAt && i.find.from >= arubaToday(now) && now - i.last < 2 * DAY).sort((a, b) => b.pct - a.pct).slice(0, 10);
 
@@ -271,7 +279,7 @@ async function main() {
     if (!has('--no-tips')) sendTips({ state, fresh, log, dry: DRY });
     const p = await pushSupers({ items: supersOf(Object.values(state.items)), pusher: makePusher(), file: join(HERE, '.scout-super.json'), log, dry: DRY });
     log(`super: ${p.sent} pushed, ${p.held} held for the night, ${p.skipped} skipped (already sent or over the day's cap)`);
-    await mail({ list: instants(Object.values(state.items)), compose: (l) => l.map((i) => ({ ...instantMail(i), items: [i] })), flag: 'mailedInstant', state, cfg, log, dry: DRY });
+    reportMail(await mail({ list: instants(Object.values(state.items)), compose: (l) => l.map((i) => ({ ...instantMail(i), items: [i] })), flag: 'mailedInstant', state, cfg, log, dry: DRY }), log);
     if (!DRY) { try { const n = await circle.retireStale(7); if (n) log(`retired ${n} stale weeks`); } catch (e) { log(`retire_stale_deals: ${e.message}`); } }
   }
   if (has('--rejudge')) {
@@ -292,7 +300,7 @@ async function main() {
     await pushSupers({ items: [], pusher: makePusher(), file: join(HERE, '.scout-super.json'), log, dry: DRY });   // only lets a night's held pushes go
     const list = forDigest(state, now);
     log(`digest: ${list.length} great/good deals not yet in a digest`);
-    if (list.length) await mail({ list, compose: (l) => [{ ...digestMail(l, now), items: l }], flag: 'mailedDigest', state, cfg, log, dry: DRY });
+    if (list.length) reportMail(await mail({ list, compose: (l) => [{ ...digestMail(l, now), items: l }], flag: 'mailedDigest', state, cfg, log, dry: DRY }), log);
   }
   if (has('--score')) {
     const week = isoWeek(now);

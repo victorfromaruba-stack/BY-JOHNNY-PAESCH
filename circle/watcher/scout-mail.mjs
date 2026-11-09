@@ -17,6 +17,15 @@ export function assertRecipient(to, shadow = true) {
   return list;
 }
 
+/**
+ * A subject is plain ASCII on one line. A resort's name goes into it, and names drift: the accented o in Barcelo made
+ * sendMail's guard refuse the alert and the whole run die before it sent anything (27 Oct to 8 Nov 2026). Accents are folded
+ * (the body keeps the real name), smart punctuation straightened, anything else dropped. sendMail still refuses what is left.
+ */
+export const asciiSubject = (s) => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-')
+  .replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
+
 const usd = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
 const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { day: 'numeric', month: 'short', ...(iso.slice(0, 4) === new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 4) ? {} : { year: 'numeric' }), timeZone: 'UTC' });
 const arubaStamp = (ms) => new Date(ms - 4 * 3600e3).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' });
@@ -42,12 +51,12 @@ const FOOT = '\nThis is the scout in test mode, so it is only coming to you. To 
 export function digestMail(deals, now = Date.now()) {
   const great = deals.filter((d) => d.cls === 'great').length;
   return {
-    subject: `Circle deal scout: ${deals.length} worth a look, ${day(new Date(now - 4 * 3600e3).toISOString().slice(0, 10))}`,
+    subject: asciiSubject(`Circle deal scout: ${deals.length} worth a look, ${day(new Date(now - 4 * 3600e3).toISOString().slice(0, 10))}`),
     text: `${deals.length} deal${deals.length === 1 ? '' : 's'} the scout found since the last note${great ? `, ${great} of them well under the public rate` : ''}.\n\n${deals.map(dealParagraph).join('\n\n')}\n${FOOT}\n`,
   };
 }
 export function instantMail(d) {
-  return { subject: `Circle deal: ${d.find.resortName}, ${day(d.find.from)} to ${day(d.find.to)}, ${Math.round(d.pct * 100)}% under public`, text: `A big one.\n\n${dealParagraph(d)}\n${FOOT}\n` };
+  return { subject: asciiSubject(`Circle deal: ${d.find.resortName}, ${day(d.find.from)} to ${day(d.find.to)}, ${Math.round(d.pct * 100)}% under public`), text: `A big one.\n\n${dealParagraph(d)}\n${FOOT}\n` };
 }
 
 /** SMTP over TLS (Gmail, port 465). Returns { subject, log } where log is the server's side of the conversation, password never in it. */
