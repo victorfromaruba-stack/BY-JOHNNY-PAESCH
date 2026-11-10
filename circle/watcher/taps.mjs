@@ -208,7 +208,7 @@ export async function handleTaps({ taps, catalog, state, deps, now = () => Date.
       try { row.scan = await scan(); }
       catch (err) { row.scan = { ran: false, covered: false, why: err.message }; }
       const sc = row.scan;
-      if (sc.ran && sc.covered) log(`  Interval: scanned — ${sc.rows} week${sc.rows === 1 ? '' : 's'} read, ${sc.posted} new on the board, ${sc.refreshed} last-seen clock${sc.refreshed === 1 ? '' : 's'} moved`);
+      if (sc.ran && sc.covered) log(`  Interval: scanned — ${sc.rows} week${sc.rows === 1 ? '' : 's'} read, ${sc.posted} new on the board, ${sc.refreshed} last-seen clock${sc.refreshed === 1 ? '' : 's'} moved${sc.read ? `, the weeks of ${sc.read.from} to ${sc.read.to}` : ''}`);
       else if (sc.covered) log(`  Interval: not scanning — ${sc.why}`);
       else log(`  Interval: ${sc.ran ? 'the scan did not complete' : 'not scanning'} — ${sc.why}`);
     }

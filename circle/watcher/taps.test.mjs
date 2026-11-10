@@ -323,11 +323,11 @@ test('the tap path reaches Interval only through the guarded scan, which is off 
 
 test('a scan that worked replaces the nudge: Interval was just read, there is nothing to go and look at', async () => {
   const w = world();
-  w.deps.scanInterval = async () => ({ ran: true, covered: true, rows: 3, posted: 2, refreshed: 1 });
+  w.deps.scanInterval = async () => ({ ran: true, covered: true, rows: 3, posted: 2, refreshed: 1, read: { from: '2026-11-09', to: '2026-12-13' } });
   const rows = await handleTaps({ taps: [{ stay: SURF.id, tapped: iso(T0) }], catalog, state: w.state, deps: w.deps, now: () => T0 });
   assert.equal(w.sent.length, 0);
   assert.equal(w.calls.intervalAsked.length, 0, 'it did not even ask how old the last grab was');
-  assert.ok(w.lines.some(l => /Interval: scanned — 3 weeks read, 2 new on the board, 1 last-seen clock moved/.test(l)));
+  assert.ok(w.lines.some(l => /Interval: scanned — 3 weeks read, 2 new on the board, 1 last-seen clock moved, the weeks of 2026-11-09 to 2026-12-13/.test(l)), 'the summary says which weeks the check read');
   assert.equal(rows[0].nudge.push, false);
 });
 

@@ -52,9 +52,13 @@ This skill is how weeks get on, how the reader is fixed when a site changes, and
 > the whole month in 1 shot not everything comes out."* A tap's range is now searched **one seven-day window at a time** (`run()` in
 > `interval-scan.mjs`, `byWeek`, default on): the form gets that week's two dates, and a resort that still showed a full page inside the
 > week is searched again for the rest of THAT week. Nothing about the limits moved: it is still one scan against the 30-minute and 10-an-hour
-> caps, one sign-in, **at most five searches** (`SCAN.maxSearches`), so one scan reads five weeks and says so (`covers.to`); a default
-> two-month window (nine weeks) is not read to the end by one scan, and a tap that reaches beyond what was read is not served from it. A week
-> that fails keeps the weeks before it (`afterFailure`), and the page at the failure goes to the private `.interval-last-failure.json`.
+> caps, one sign-in, **at most five searches** (`SCAN.maxSearches`), so one scan reads five weeks and says so (`covers`, and a log line
+> "read the weeks of X to Y"). **Victor chose to keep that cap and carry on (9 Nov, option 1):** the next check of the same range starts where
+> the last one stopped (week six onward; `state.resume[code] = { from, to, next }` in `.interval-scan.json`), reads to the end of the range, and
+> the check after that starts again from the first week. Any change to the range's first or last day starts at its own beginning and replaces
+> the remembered position; the position moves only once the weeks are posted. A tap that reaches beyond what the last check read is still
+> not served from it (the 30-minute rule). A week that fails keeps the weeks before it (`afterFailure`) and is the week the next check
+> starts with; the page at the failure goes to the private `.interval-last-failure.json`.
 > The by-hand `--interval-read` stays ONE search of the whole range (`byWeek: false`).
 
 **Never build, restore, or schedule automated sign-in to Interval or RedWeek. Never work around

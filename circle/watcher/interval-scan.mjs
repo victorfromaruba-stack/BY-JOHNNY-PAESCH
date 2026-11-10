@@ -118,7 +118,7 @@ export function codeFor(stay, catalog) {
 }
 
 // ---------------------------------------------------------------- memory across restarts
-export const emptyIvState = () => ({ scans: {}, scanLog: [], signIns: [], refusals: 0, last: {}, cardUp: false });
+export const emptyIvState = () => ({ scans: {}, scanLog: [], signIns: [], refusals: 0, last: {}, resume: {}, cardUp: false });
 
 /** Missing is a first run. Present but unreadable is `broken`, and a broken file stops the scan. */
 export function loadIvState(file) {
@@ -350,6 +350,11 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
     const d = decideScan(state, code, t, caps, window);
     if (!d.go) return { ran: false, covered: d.covered, why: d.why };
     const plan = planWindow(window, t);
+    // Where this check starts. The last check of this same range may have stopped at the five-search cap (week six onward is next), so a check
+    // carries on from there; a different range, or none remembered, starts at the beginning (Victor, 9 Nov: "carries on from where the last one
+    // stopped, wrapping back to the start once the whole range has been read"). Kept per resort-or-island, in the scan's own state file.
+    const pos = byWeek ? state.resume?.[code] : null;
+    const startFrom = pos && pos.from === plan.from && pos.to === plan.to && pos.next > plan.from && pos.next <= plan.to ? pos.next : plan.from;
 
     busy = true;
     let session = null, spent = false;
@@ -409,16 +414,17 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
         if (!v.signedIn) { session.forget(); throw new Soft('the session was signed out by the time the search ran'); }
       };
       const found = new Map(), placeless = [];
-      let weeks = 0, searches = 0, cursor = plan.from, coversTo = plan.to, partial = null;
+      let weeks = 0, searches = 0, cursor = startFrom, coversTo = plan.to, partial = null, resumeAt = null;
       // One seven-day window at a time (Victor, 9 Nov: "check by the week ... the whole month in 1 shot, not everything comes out"):
       // Interval shows at most three rows a resort a page, so a month in one search is cut off early. `weekFrom` is the first day of the
       // window being searched and `known` the date up to which every week has been read. byWeek false (the one-off --interval-read)
       // is the whole range as one window, as it always was.
-      let weekFrom = plan.from, known = null;
+      let weekFrom = startFrom, known = null;
       const windowEnd = () => { if (!byWeek) return plan.to; const e = addDay(weekFrom, 6); return e > plan.to ? plan.to : e; };
       const failFile = join(dirname(stateFile), '.interval-last-failure.json');
       log(`  Interval: searching ${code === ARUBA ? 'Aruba' : code} for ${plan.from} to ${plan.to}${plan.asked ? '' : ' (no dates were given)'}`);
       if (byWeek && plan.to > addDay(plan.from, 6)) log(`  Interval: one week at a time, at most ${maxSearches} searches in this scan`);
+      if (startFrom !== plan.from) log(`  Interval: carrying on from ${startFrom}, where the last check of this range stopped`);
       for (;;) {
         const to = windowEnd();
         let pages;
@@ -442,7 +448,7 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
           if (snap) log(`  Interval: the page when it failed was ${pathOf(snap.url) || '(no address)'} "${String(snap.title || '').slice(0, 60)}" — what it said is in ${failFile}`);
           const f = afterFailure({ err, searches, known, snap });
           if (f.rethrow) throw f.rethrow;
-          partial = f.partial; coversTo = f.coversTo;
+          partial = f.partial; coversTo = f.coversTo; resumeAt = cursor;
           log(`  Interval: search ${searches + 1} failed (${partial}) — keeping the ${weeks} week${weeks === 1 ? '' : 's'} the first ${searches} read`);
           break;
         }
@@ -464,22 +470,25 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
         }
         if (searches >= maxSearches) {
           // Stopped by the cap, not by running out: say how far the weeks are known, so nothing claims the rest.
-          coversTo = known;
+          coversTo = known; resumeAt = next;
           log(`  Interval: ${searches} searches is the most one scan makes — weeks are known up to ${coversTo}, not to ${plan.to}`);
           break;
         }
         log(newWeek ? `  Interval: next week, ${weekFrom} to ${windowEnd()}` : `  Interval: a resort showed a full page, so there may be more weeks — searching again from ${next}`);
         cursor = next;
       }
+      log(`  Interval: read the weeks of ${startFrom} to ${coversTo} in ${searches} search${searches === 1 ? '' : 'es'}`
+        + (byWeek ? `; ${resumeAt ? `the next check of this range carries on from ${resumeAt}` : 'that was the end of the range, the next check starts again from the beginning'}` : ''));
       const finds = [...found.values()], unplaced = placeless;
       if (unplaced.length) log(`  Interval: ${unplaced.length} week${unplaced.length === 1 ? '' : 's'} at places not in the catalog — add them in the Desk to see them here: ${[...new Set(unplaced)].slice(0, 8).join('; ')}`);
       let out = { posted: 0, refreshed: 0 };
       try { if (finds.length) out = await post({ finds, catalog }) || out; }
       catch (err) { throw new Soft(`Interval was read (${weeks} week${weeks === 1 ? '' : 's'}) but the board would not take them: ${err.message}`); }
+      if (byWeek) { if (resumeAt) (state.resume ||= {})[code] = { from: plan.from, to: plan.to, next: resumeAt }; else if (state.resume) delete state.resume[code]; }
       const wasUp = state.cardUp; state.cardUp = false;
-      record({ ok: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, searches, covers: { from: plan.from, to: coversTo }, ...(partial ? { partial } : {}) });
+      record({ ok: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, searches, covers: { from: startFrom, to: coversTo }, ...(partial ? { partial } : {}) });
       if (wasUp) await onGood();
-      return { ran: true, covered: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, unplaced: unplaced.length, searches, window: { from: plan.from, to: plan.to }, ...(partial ? { partial } : {}) };
+      return { ran: true, covered: true, rows: weeks, posted: out.posted || 0, refreshed: out.refreshed || 0, unplaced: unplaced.length, searches, window: { from: plan.from, to: plan.to }, read: { from: startFrom, to: coversTo }, next: resumeAt, ...(partial ? { partial } : {}) };
     } catch (err) {
       if (err instanceof IntervalStop) {
         writeStop(err.message);

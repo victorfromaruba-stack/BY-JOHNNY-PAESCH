@@ -835,6 +835,48 @@ test('a resort cut off MID-WEEK (a full page that ends before the week does) is 
   } finally { w.close(); }
 });
 
+// 9 Nov 2026, Victor chose: keep five searches a check, and the next check carries on from where the last one stopped (week six onward),
+// wrapping back to the start once the whole range has been read. The position is kept per resort-or-island and per range; another range resets it.
+test('THE NEXT CHECK CARRIES ON FROM WHERE THE LAST ONE STOPPED: five weeks a check, week six onward next, the start again once the whole range is read; a different range starts at its own beginning', e2e, async () => {
+  const w = await world();
+  const { ymd, us } = dayHelpers(w);
+  w.iv.S.pages = Array.from({ length: 12 }, () => LANDING);        // no rows: this test is about WHICH weeks are asked for
+  const range = { from: ymd(1), to: ymd(63) };                     // nine weeks, explicit dates so the range cannot move under the test
+  const state = () => JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  const since = (n) => w.iv.S.searches.slice(n).map((s) => [s.fromDate, s.toDate]);
+  const weeks = (...starts) => starts.map((d) => [us(d), us(Math.min(d + 6, 63))]);
+  try {
+    // check 1: weeks one to five, and it says where it will carry on
+    await w.tap(RBK, 0, range);
+    assert.deepEqual(since(0), weeks(1, 8, 15, 22, 29));
+    assert.deepEqual(state().resume.RBK, { from: ymd(1), to: ymd(63), next: ymd(36) });
+    assert.ok(w.lines.some((l) => l.includes(`read the weeks of ${ymd(1)} to ${ymd(35)} in 5 searches; the next check of this range carries on from ${ymd(36)}`)), w.lines.join('\n'));
+    // check 2, past the 30 minutes: week six onward, to the end of the range, and the position is cleared
+    let n = w.iv.S.searches.length;
+    const r2 = (await w.tap(RBK, min(31), range))[0];
+    assert.deepEqual(since(n), weeks(36, 43, 50, 57));
+    assert.deepEqual([r2.scan.read.from, r2.scan.read.to], [ymd(36), ymd(63)]);
+    assert.equal(state().resume.RBK, undefined, 'the whole range has been read: the next check starts again');
+    assert.deepEqual(state().last.RBK.covers, { from: ymd(36), to: ymd(63) }, 'and what that check read is recorded as what it read');
+    assert.ok(w.lines.some((l) => l.includes(`carrying on from ${ymd(36)}`)));
+    assert.ok(w.lines.some((l) => l.includes(`read the weeks of ${ymd(36)} to ${ymd(63)} in 4 searches; that was the end of the range, the next check starts again from the beginning`)), w.lines.join('\n'));
+    // check 3: wrapped back to the first week
+    n = w.iv.S.searches.length;
+    await w.tap(RBK, min(31), range);
+    assert.deepEqual(since(n), weeks(1, 8, 15, 22, 29));
+    assert.equal(state().resume.RBK.next, ymd(36));
+    // a different range starts at ITS beginning and replaces the remembered position
+    n = w.iv.S.searches.length;
+    await w.tap(RBK, min(31), { from: ymd(1), to: ymd(50) });
+    assert.deepEqual(since(n), weeks(1, 8, 15, 22, 29));
+    assert.deepEqual(state().resume.RBK, { from: ymd(1), to: ymd(50), next: ymd(36) });
+    // the same end but another first day is another range too
+    n = w.iv.S.searches.length;
+    await w.tap(RBK, min(31), { from: ymd(2), to: ymd(50) });
+    assert.deepEqual(since(n)[0], [us(2), us(8)]);
+  } finally { w.close(); }
+});
+
 test('a LATER WEEK that fails keeps the weeks before it: they are posted, covered only to the end of the last whole week, and the page at the failure is written down', e2e, async () => {
   const w = await world();
   const { ymd, row } = dayHelpers(w);
@@ -855,6 +897,8 @@ test('a LATER WEEK that fails keeps the weeks before it: they are posted, covere
     assert.deepEqual(st.last.RBK.covers, { from: ymd(10), to: ymd(23) }, 'known to the end of week two, and no further');
     assert.equal(st.last.RBK.searches, 2);
     assert.ok(w.lines.some((l) => /search 3 failed.*keeping the 2 weeks the first 2 read/.test(l)), w.lines.join('\n'));
+    assert.deepEqual(st.resume.RBK, { from: ymd(10), to: ymd(30), next: ymd(24) }, 'the week that failed is the one the next check starts with');
+    assert.ok(w.lines.some((l) => l.includes(`read the weeks of ${ymd(10)} to ${ymd(23)} in 2 searches; the next check of this range carries on from ${ymd(24)}`)), w.lines.join('\n'));
     const f = join(dirname(w.stateFile), '.interval-last-failure.json');
     assert.ok(existsSync(f), 'the failure note exists');
     assert.equal(statSync(f).mode & 0o777, 0o600);
@@ -889,6 +933,8 @@ test('ONE SCAN IS AT MOST FIVE SEARCHES: ten weeks asked, five weeks read; it sa
     assert.ok(w.lines.some((l) => new RegExp(`5 searches is the most one scan makes — weeks are known up to ${ymd(35)}, not to ${ymd(70)}`).test(l)), w.lines.join('\n'));
     const st = JSON.parse(readFileSync(w.stateFile, 'utf8'));
     assert.deepEqual(st.last.RBK.covers, { from: ymd(1), to: ymd(35) }, 'week five ends on day 35, and nothing is claimed beyond it');
+    assert.deepEqual(st.resume.RBK, { from: ymd(1), to: ymd(70), next: ymd(36) }, 'and the next check of this range carries on from day 36');
+    assert.ok(w.lines.some((l) => l.includes(`read the weeks of ${ymd(1)} to ${ymd(35)} in 5 searches; the next check of this range carries on from ${ymd(36)}`)), w.lines.join('\n'));
     // The count against the caps is ONE scan.
     assert.equal(st.scanLog.length, 1);
     assert.equal(Object.keys(st.scans).length, 1);
