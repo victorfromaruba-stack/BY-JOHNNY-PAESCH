@@ -790,7 +790,8 @@ const RBK_P2 = gw([['RBK', RBK_NAME, [['Nov 15 2026', 'Nov 22 2026', '1,540.00']
 // comes out." Interval shows at most three rows a resort a page, so a month in one search is cut off early. A tap's range is now searched
 // one seven-day window at a time. Dates below come from the test clock, so these tests cannot rot.
 const mdyOf = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' }).replace(',', '');
-const dayHelpers = (w) => { const at = (n) => w.clock.t + n * 864e5, ymd = (n) => new Date(at(n)).toISOString().slice(0, 10); return { at, ymd, us: (n) => `${ymd(n).slice(5, 7)}/${ymd(n).slice(8, 10)}/${ymd(n).slice(0, 4)}`, row: (n, price) => [mdyOf(at(n)), mdyOf(at(n + 7)), price] }; };
+// The base date is fixed when the helper is made: a test that advances the clock (or crosses UTC midnight) keeps its dates.
+const dayHelpers = (w) => { const base = w.clock.t, at = (n) => base + n * 864e5, ymd = (n) => new Date(at(n)).toISOString().slice(0, 10); return { at, ymd, us: (n) => `${ymd(n).slice(5, 7)}/${ymd(n).slice(8, 10)}/${ymd(n).slice(0, 4)}`, row: (n, price) => [mdyOf(at(n)), mdyOf(at(n + 7)), price] }; };
 
 test('A TAP WITH DATES IS READ ONE WEEK AT A TIME: a search per seven days across the range, each typed into the form as that week; one scan, one sign-in, every week on the board', e2e, async () => {
   const w = await world();
@@ -837,7 +838,7 @@ test('a resort cut off MID-WEEK (a full page that ends before the week does) is 
 
 // 9 Nov 2026, Victor chose: keep five searches a check, and the next check carries on from where the last one stopped (week six onward),
 // wrapping back to the start once the whole range has been read. The position is kept per resort-or-island and per range; another range resets it.
-test('THE NEXT CHECK CARRIES ON FROM WHERE THE LAST ONE STOPPED: five weeks a check, week six onward next, the start again once the whole range is read; a different range starts at its own beginning', e2e, async () => {
+test('THE NEXT CHECK CARRIES ON FROM WHERE THE LAST ONE STOPPED: five weeks a check, week six onward next, the start again once the whole range is read', e2e, async () => {
   const w = await world();
   const { ymd, us } = dayHelpers(w);
   w.iv.S.pages = Array.from({ length: 12 }, () => LANDING);        // no rows: this test is about WHICH weeks are asked for
@@ -865,15 +866,66 @@ test('THE NEXT CHECK CARRIES ON FROM WHERE THE LAST ONE STOPPED: five weeks a ch
     await w.tap(RBK, min(31), range);
     assert.deepEqual(since(n), weeks(1, 8, 15, 22, 29));
     assert.equal(state().resume.RBK.next, ymd(36));
-    // a different range starts at ITS beginning and replaces the remembered position
+    // a shorter range that still contains the remembered next day carries on from it (the position is valid in it) and ends at the new end
     n = w.iv.S.searches.length;
     await w.tap(RBK, min(31), { from: ymd(1), to: ymd(50) });
-    assert.deepEqual(since(n), weeks(1, 8, 15, 22, 29));
-    assert.deepEqual(state().resume.RBK, { from: ymd(1), to: ymd(50), next: ymd(36) });
-    // the same end but another first day is another range too
+    assert.deepEqual(since(n), [[us(36), us(42)], [us(43), us(49)], [us(50), us(50)]]);
+    assert.equal(state().resume.RBK, undefined, 'and that reached the end of that range');
+  } finally { w.close(); }
+});
+
+// The default window starts today, so it slides forward a day every day. A member who taps once a day must still get past week five:
+// the position is kept when the window only slid forward and the remembered next day is still inside it.
+test('A WINDOW THAT ONLY SLID FORWARD KEEPS THE POSITION: a member who taps once a day (the default window starts today) still gets past week five', e2e, async () => {
+  const w = await world();
+  const { ymd, us } = dayHelpers(w);
+  w.iv.S.pages = Array.from({ length: 12 }, () => LANDING);
+  const DAY = 24 * 60;                                                          // minutes
+  const state = () => JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  const since = (n) => w.iv.S.searches.slice(n).map((s) => [s.fromDate, s.toDate]);
+  const win = (k) => ({ from: ymd(1 + k), to: ymd(61 + k) });                  // sixty days from tomorrow, slid forward k days
+  try {
+    // day 1: weeks one to five of the window
+    await w.tap(RBK, 0, win(0));
+    assert.deepEqual(since(0), [1, 8, 15, 22, 29].map((d) => [us(d), us(d + 6)]));
+    assert.deepEqual(state().resume.RBK, { from: ymd(1), to: ymd(61), next: ymd(36) });
+    // day 2: the window moved one day. It carries on from where day 1 stopped (week six), to the end of the NEW window
+    let n = w.iv.S.searches.length;
+    await w.tap(RBK, min(DAY), win(1));
+    assert.deepEqual(since(n), [36, 43, 50, 57].map((d) => [us(d), us(Math.min(d + 6, 62))]));
+    assert.equal(state().resume.RBK, undefined, 'the whole window has now been read');
+    assert.ok(w.lines.some((l) => l.includes(`carrying on from ${ymd(36)}`)));
+    // day 3: that finished the range, so it starts again from the new window's first day, and stops after five weeks again
     n = w.iv.S.searches.length;
-    await w.tap(RBK, min(31), { from: ymd(2), to: ymd(50) });
-    assert.deepEqual(since(n)[0], [us(2), us(8)]);
+    await w.tap(RBK, min(DAY), win(2));
+    assert.deepEqual(since(n), [3, 10, 17, 24, 31].map((d) => [us(d), us(d + 6)]));
+    assert.deepEqual(state().resume.RBK, { from: ymd(3), to: ymd(63), next: ymd(38) });
+  } finally { w.close(); }
+});
+
+test('a range that moves EARLIER, or no longer contains the remembered next day, starts over at its own beginning', e2e, async () => {
+  const w = await world();
+  const { ymd, us } = dayHelpers(w);
+  w.iv.S.pages = Array.from({ length: 12 }, () => LANDING);
+  const state = () => JSON.parse(readFileSync(w.stateFile, 'utf8'));
+  const first = (n) => w.iv.S.searches[n].fromDate;
+  try {
+    await w.tap(RBK, 0, { from: ymd(5), to: ymd(70) });                          // weeks 5..39, so the next check would carry on from day 40
+    assert.equal(state().resume.RBK.next, ymd(40));
+    // it moves EARLIER (first day before the stored one): its own beginning
+    let n = w.iv.S.searches.length;
+    await w.tap(RBK, min(31), { from: ymd(4), to: ymd(70) });
+    assert.equal(first(n), us(4));
+    assert.deepEqual(state().resume.RBK, { from: ymd(4), to: ymd(70), next: ymd(39) });
+    // it slid forward PAST the remembered day (day 39 is no longer in it): its own beginning
+    n = w.iv.S.searches.length;
+    await w.tap(RBK, min(31), { from: ymd(45), to: ymd(110) });
+    assert.equal(first(n), us(45));
+    assert.equal(state().resume.RBK.next, ymd(80), 'five weeks from day 45');
+    // it ends BEFORE the remembered day (day 80 is no longer in it): its own beginning
+    n = w.iv.S.searches.length;
+    await w.tap(RBK, min(31), { from: ymd(45), to: ymd(70) });
+    assert.equal(first(n), us(45));
   } finally { w.close(); }
 });
 

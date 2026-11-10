@@ -350,11 +350,13 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
     const d = decideScan(state, code, t, caps, window);
     if (!d.go) return { ran: false, covered: d.covered, why: d.why };
     const plan = planWindow(window, t);
-    // Where this check starts. The last check of this same range may have stopped at the five-search cap (week six onward is next), so a check
-    // carries on from there; a different range, or none remembered, starts at the beginning (Victor, 9 Nov: "carries on from where the last one
-    // stopped, wrapping back to the start once the whole range has been read"). Kept per resort-or-island, in the scan's own state file.
+    // Where this check starts. The last check of this range may have stopped at the five-search cap (week six onward is next), so a check carries
+    // on from there (Victor, 9 Nov: "carries on from where the last one stopped, wrapping back to the start once the whole range has been read").
+    // The default window starts today, so it slides forward a day every day: the position is kept when the window only slid forward (its first day
+    // is on or after the stored one) and the remembered next day is still inside it. A range that moves earlier, or no longer contains that day,
+    // starts at its own beginning. Kept per resort-or-island, in the scan's own state file.
     const pos = byWeek ? state.resume?.[code] : null;
-    const startFrom = pos && pos.from === plan.from && pos.to === plan.to && pos.next > plan.from && pos.next <= plan.to ? pos.next : plan.from;
+    const startFrom = pos && plan.from >= pos.from && pos.next >= plan.from && pos.next <= plan.to ? pos.next : plan.from;
 
     busy = true;
     let session = null, spent = false;
