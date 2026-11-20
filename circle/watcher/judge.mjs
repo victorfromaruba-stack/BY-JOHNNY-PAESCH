@@ -73,6 +73,28 @@ export function resolveStay(f, catalog) {
   return row?.id || null;
 }
 
+/** The longest stay worked out from dates alone: a week is 7, a month is the most a listing here runs. ponytail: a flat 30; a per-resort limit if a real 31-night week turns up. */
+const MAX_DERIVED_NIGHTS = 30;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * How many nights a find covers, or null when that cannot be told.
+ *
+ * Its own count when that is a whole number of 1 or more. With no count at all, its dates, when both are
+ * plain days with 1 to 30 nights between them. Half a night, zero, same-day, inverted or year-wide dates
+ * are "cannot be told", never "one night": a week with no `nights` used to be divided by one, so $71 for
+ * seven nights read as $71 a night and went through the floor.
+ */
+function nightsOf(f) {
+  if (f.nights != null) return Number.isInteger(f.nights) && f.nights >= 1 ? f.nights : null;
+  if (!ISO_DAY.test(f.from) || !ISO_DAY.test(f.to)) return null;
+  const d = (Date.parse(f.to) - Date.parse(f.from)) / 864e5;
+  return d >= 1 && d <= MAX_DERIVED_NIGHTS ? d : null;
+}
+
+/** A total to divide, no nightly figure, and no stay length to divide it by: nothing can be judged, so both halves of the guard refuse. */
+const lengthUnknown = (f) => !(f.usdNightly > 0) && f.usdTotal > 0 && nightsOf(f) === null;
+
 /** Worth telling the Circle about? Prices the find on the way through (`ourPrice`, `retailPrice`, `saves`). */
 /**
  * Is this price too low to be real?
@@ -80,12 +102,13 @@ export function resolveStay(f, catalog) {
  * Beach-resort weeks do not go for pocket money. Anything under `cfg.minNightly` (default $40
  * a night) is treated as a broken listing rather than a find. Deliberately generous: the point
  * is to catch the typo and the parsing accident, not to second-guess a genuinely cheap week.
+ * A total with no way to tell how many nights it covers (`nightsOf`) is refused as well.
  */
 export function implausiblyCheap(f, cfg = {}) {
   const floor = cfg.minNightly ?? 40;
   if (!(floor > 0)) return false;
-  const nights = Math.max(1, f.nights || 1);
-  const nightly = f.usdNightly > 0 ? f.usdNightly : (f.usdTotal > 0 ? f.usdTotal / nights : 0);
+  if (lengthUnknown(f)) return true;
+  const nightly = f.usdNightly > 0 ? f.usdNightly : (f.usdTotal > 0 ? f.usdTotal / nightsOf(f) : 0);
   if (!(nightly > 0)) return false;              // unpriced is a different question, handled below
   return nightly < floor;
 }
@@ -97,11 +120,14 @@ export function implausiblyCheap(f, cfg = {}) {
  * lost on a Getaway turns $633 into $63,346 — and the floor alone only catches the cheap ones.
  * The ceiling is an absolute $1,500 a night (cfg.maxPlausibleNightly), which is more than any
  * Aruba resort charges for a room in the peak of Christmas, so it is there for the typo and the
- * parsing accident and nothing else. It is judged per night, like the floor.
+ * parsing accident and nothing else. It is judged per night, like the floor. With no `nights` it
+ * still divides by one, as it always did, so this half is never looser than it was.
  */
 export function implausiblyDear(f, cfg = {}) {
   const ceiling = cfg.maxPlausibleNightly ?? 1500;
   if (!(ceiling > 0)) return false;
+  if (lengthUnknown(f)) return true;
+  // The old reading, on purpose: no `nights` means one, the harsher way, so this half only ever refuses more (R-131).
   const nights = Math.max(1, f.nights || 1);
   const nightly = f.usdNightly > 0 ? f.usdNightly : (f.usdTotal > 0 ? f.usdTotal / nights : 0);
   return nightly > ceiling;

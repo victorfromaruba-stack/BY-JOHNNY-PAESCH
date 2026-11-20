@@ -123,6 +123,73 @@ test('the floor is judged per night, not per stay', () => {
   assert.equal(implausiblyCheap({ usdTotal: 200, nights: 7 }, {}), true);
 });
 
+// A find that arrived without `nights` used to be divided by ONE: $71 for seven nights read as "$71 a night"
+// and went through the $40 floor, the 17 October week by another door. Its dates say how long the stay is,
+// and when nothing can say, the guard refuses. It never guesses one night.
+test('nights missing: the floor takes the stay length from the dates, not from 1', () => {
+  const c = { minNights: 1, mustBeatOurs: false };
+  const noNights = { taken: false, stayId: 's1', from: '2026-12-19', to: '2026-12-26', usdTotal: 71, source: 'interval' };
+  assert.equal(implausiblyCheap(noNights, c), true, '$71 for seven nights got through the floor');
+  assert.equal(worthPosting(noNights, new Map(), c), false);
+  assert.equal(worthPosting({ ...noNights, source: 'redweek' }, new Map(), c), false);
+  // Tighter, not shut: a believable week with no nights field still gets through.
+  assert.equal(worthPosting({ ...noNights, usdTotal: 1200 }, new Map(), c), true, 'every nights-less week is being refused');
+});
+
+test('a stay length that cannot be told is refused, never read as one night', () => {
+  const c = { minNights: 1, mustBeatOurs: false };
+  const base = { taken: false, stayId: 's1', usdTotal: 300, source: 'interval' };   // $300 is a believable night and a believable week
+  const refused = (f) => implausiblyCheap(f, c) || implausiblyDear(f, c);
+  assert.equal(refused({ ...base, nights: 7, from: '2026-12-19', to: '2026-12-26' }), false, 'control: a known week at $300 is fine');
+  for (const [why, f] of Object.entries({
+    'half a night': { nights: 0.5 }, 'zero nights': { nights: 0 }, 'negative nights': { nights: -3 },
+    'part of a week': { nights: 6.5 }, 'nights not a number': { nights: NaN },
+    'inverted dates': { from: '2026-12-26', to: '2026-12-19' }, 'same-day dates': { from: '2026-12-19', to: '2026-12-19' },
+    'one date': { from: '2026-12-19' }, 'no dates': {}, 'words for dates': { from: 'soon', to: 'later' },
+    'a year apart': { from: '2026-12-19', to: '2027-12-26' },
+  })) assert.equal(refused({ ...base, ...f }), true, `${why}: a price it could not divide got through`);
+  // A find that carries a nightly figure is judged on that figure, whatever its other fields say.
+  assert.equal(refused({ ...base, usdNightly: 300, nights: 0 }), false, 'a priced night is refused for a missing count');
+  // Dates and a total reach the guard through worthPosting too.
+  for (const dates of [{ from: '2026-12-26', to: '2026-12-19' }, { from: '2026-12-19', to: '2026-12-19' }])
+    assert.equal(worthPosting({ ...base, usdTotal: 71, ...dates }, new Map(), c), false, 'a $71 stay with impossible dates was posted');
+});
+
+test('a stay length worked out from dates is capped at 30 nights', () => {
+  // $1,300 over 30 nights is $43 a night: believable. Over 31 nights it is a span nobody lists, so it is refused.
+  assert.equal(implausiblyCheap({ from: '2026-12-01', to: '2026-12-31', usdTotal: 1300 }, {}), false, '30 nights');
+  assert.equal(implausiblyCheap({ from: '2026-12-01', to: '2027-01-01', usdTotal: 1300 }, {}), true, '31 nights');
+  // Given enough nights, a span hides a lost decimal point: $63,346 over 43 nights is $1,473 a night.
+  assert.equal(implausiblyDear({ from: '2026-12-19', to: '2027-01-31', usdTotal: 63346 }, {}), true, '43 nights');
+  assert.equal(implausiblyDear({ from: '2026-12-19', to: '2027-12-26', usdTotal: 63346 }, {}), true, 'a year span');
+});
+
+test('the ceiling is never loosened: a week with no nights is still divided by one there', () => {
+  // Deliberate (R-131). A real $2,100 week that lost its nights field is refused rather than waved through. A
+  // nights-less find is rare, and refusing it costs one missed post.
+  assert.equal(implausiblyDear({ from: '2026-12-19', to: '2026-12-26', usdTotal: 2100 }, {}), true);
+  assert.equal(implausiblyDear({ from: '2026-12-19', to: '2026-12-26', usdTotal: 1500 }, {}), false, 'at the line, as before');
+});
+
+// What the guard refused up to 20 Nov 2026, written out as the oracle (the nights default was ONE, so every
+// total was read as one night). Everything it refused is refused now; it may refuse more, never less. A change
+// that fails this test is a loosening, and that is Victor's call (R-131), not a fix.
+test('the guard refuses everything the guard of 20 Nov refused', () => {
+  const was = (f) => {
+    const nightly = f.usdNightly > 0 ? f.usdNightly : (f.usdTotal > 0 ? f.usdTotal / Math.max(1, f.nights || 1) : 0);
+    return (nightly > 0 && nightly < 40) || nightly > 1500;
+  };
+  const dates = [{}, { from: '2026-12-19', to: '2026-12-26' }, { from: '2026-12-19', to: '2026-12-19' },
+    { from: '2026-12-26', to: '2026-12-19' }, { from: '2026-12-19', to: '2027-12-26' }, { from: 'soon', to: 'later' }];
+  let n = 0;
+  for (const nights of [undefined, null, 0, -3, 0.5, 1, 6, 7, 14, NaN]) for (const d of dates)
+    for (const usdNightly of [undefined, 0, 39, 40, 1500, 1501]) for (const usdTotal of [undefined, 0, 10, 71, 280, 300, 1500, 1501, 2100, 63346]) {
+      const f = { nights, ...d, usdNightly, usdTotal }; n++;
+      if (was(f)) assert.ok(implausiblyCheap(f) || implausiblyDear(f), `now passes what it refused: ${JSON.stringify(f)}`);
+    }
+  assert.equal(n, 3600, 'the sweep ran every input');
+});
+
 // The other half of the same rule. A decimal point lost on a Getaway turns $633 into $63,346; the
 // floor never sees that, and a member quoted $9,000 a night is as wrong as one quoted $10.
 test('an impossibly dear week is a data error too, from either source', () => {
