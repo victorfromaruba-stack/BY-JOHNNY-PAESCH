@@ -1,7 +1,9 @@
 // The deal scout's e-mail: what it says, who it may go to, and the SMTP conversation.
 //
-// SHADOW MODE (default on): the only address anything can be sent to is Victor's own. The guard is in
-// sendMail itself, so no caller can get past it; members' addresses are not used in v1 at all.
+// SHADOW MODE (default on): the only address anything can be sent to is Victor's own, plus the exact addresses a caller lists in
+// `allow`, each one approved by Victor for that sender (the fare watch passes its state/fare-watch-to.json: Victor, 20 Nov, "send
+// the emails to him too"). The guard is in sendMail itself; members' addresses are not used in v1 at all. A refusal never repeats
+// the address it refused: it lands in logs and cards.
 // The app password is read by the caller (scout.mjs) from the locked box and handed in; it is never logged.
 
 import net from 'node:net';
@@ -9,11 +11,14 @@ import tls from 'node:tls';
 
 export const VICTOR = 'victorfromaruba@gmail.com';
 
-/** Throws unless `to` may receive scout mail. Shadow: Victor only, exactly. */
-export function assertRecipient(to, shadow = true) {
+/** Throws unless `to` may receive scout mail. Shadow: Victor, or an address in `allow`, exactly (case and spaces aside). */
+export function assertRecipient(to, shadow = true, allow = []) {
   const list = [].concat(to);
   if (!list.length) throw new Error('no recipient');
-  if (shadow && list.some((a) => String(a).trim().toLowerCase() !== VICTOR)) throw new Error(`shadow mode: scout mail goes only to ${VICTOR}, refused ${list.join(', ')}`);
+  const norm = (a) => String(a).trim().toLowerCase();
+  const ok = new Set([VICTOR, ...[].concat(allow || []).filter((a) => typeof a === 'string').map(norm)]);
+  const refused = list.filter((a) => !ok.has(norm(a))).length;
+  if (shadow && refused) throw new Error(`shadow mode: scout mail goes only to ${VICTOR}${ok.size > 1 ? ' and the addresses Victor approved for this sender' : ''}, refused ${refused} other address${refused > 1 ? 'es' : ''}`);
   return list;
 }
 
@@ -217,8 +222,8 @@ export function buildMessage({ from, fromName, to, subject, text, html = null, d
 }
 
 /** SMTP over TLS (Gmail, port 465). Returns { subject, log } where log is the server's side of the conversation, password never in it. */
-export async function sendMail({ to, subject, text, html = null, from = VICTOR, fromName, pass, shadow = true, host = 'smtp.gmail.com', port = 587, connect = (h, p) => net.connect(p, h), upgrade = (s, h) => tls.connect({ socket: s, servername: h }) }) {
-  assertRecipient(to, shadow);
+export async function sendMail({ to, subject, text, html = null, from = VICTOR, fromName, pass, shadow = true, allow = [], host = 'smtp.gmail.com', port = 587, connect = (h, p) => net.connect(p, h), upgrade = (s, h) => tls.connect({ socket: s, servername: h }) }) {
+  assertRecipient(to, shadow, allow);
   subject = subject.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-');
   if (/[\r\n]/.test(subject) || /[^\x20-\x7e]/.test(subject)) throw new Error('subject must be plain ASCII on one line');
   const log = [];

@@ -131,6 +131,19 @@ test('mail: shadow mode refuses any other recipient before it connects; a ghost 
   await assert.rejects(sendMail({ to: VICTOR, subject: 's', text: 't', pass: 'x', connect }), /connected/);   // allowed past the guard
 });
 
+test('mail: an explicit allowlist lets exactly the approved addresses through; every other address is still refused, and never named', async () => {
+  const friend = 'friend@example.com'; const other = 'other@example.com';   // the fare watch's approved copy (state/fare-watch-to.json) and someone it never approved
+  assert.deepEqual(assertRecipient(friend, true, [friend]), [friend]);
+  assert.doesNotThrow(() => assertRecipient([VICTOR, ' Friend@Example.com '], true, [friend]));
+  assert.throws(() => assertRecipient(other, true, [friend]), /shadow mode/);
+  assert.throws(() => assertRecipient([VICTOR, friend, other], true, [friend]), (e) => /refused 1 other address$/.test(e.message) && !e.message.includes(other) && !e.message.includes(friend));
+  assert.throws(() => assertRecipient(friend), (e) => /shadow mode/.test(e.message) && !e.message.includes(friend), 'with no allowlist, the old rule: Victor only, and the refusal does not repeat the address');
+  assert.throws(() => assertRecipient(friend, true, [undefined, null, 3]), /shadow mode/, 'junk in the allowlist allows nothing');
+  const connect = () => { throw new Error('connected'); };
+  await assert.rejects(sendMail({ to: friend, allow: [friend], subject: 's', text: 't', pass: 'x', connect }), /connected/);   // through the guard, into the SMTP step
+  await assert.rejects(sendMail({ to: other, allow: [friend], subject: 's', text: 't', pass: 'x', connect }), /shadow mode/);   // refused before any connection
+});
+
 test('mail says when it was seen and never claims availability; carries the price, the public rate and the trap', () => {
   const state = emptyState();
   const j = judgeListing({ externalId: 'VK1', resortName: 'Marriott’s Aruba Surf Club', unitType: 'Studio', from: '2026-11-14', to: '2026-11-21', nights: 7, usdTotal: 800, bookingUrl: 'https://v.test/1', usdFees: 0 }, { catalog, cfg });
