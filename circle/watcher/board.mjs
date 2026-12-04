@@ -11,7 +11,7 @@
 import { worthPosting, asDeal, resolveStay, capPerResortMonth, dedupeKey } from './judge.mjs';
 // Re-checking every live week against its source (verify.mjs decides; this acts).
 import { planVerify } from './verify.mjs';
-import { isStale } from '../js/core/freshness.js';
+import { isStale, overCeiling, ceilingWords } from '../js/core/freshness.js';
 
 /**
  * Move the last-seen clock on the weeks this pass found on the page again.
@@ -116,6 +116,8 @@ export async function judgeAndPost({ circle, found, catalog, cfg, log, dry = fal
   for (const f of good) {
     const deal = asDeal(f, cfg, settings);
     if (!deal) { log(`  could not price ${f.source} ${f.from} at ${f.resortName || f.ourName || '?'} — skipped`); continue; }
+    // The members' ceiling (Victor, 26 Nov 2026): over $250 a night all in never goes up (js/core/freshness.js).
+    if (overCeiling(deal, settings)) { log(`  not posted ${deal.sourceRef}: ${ceilingWords(deal, settings)}`); continue; }
     if (already.refs.has(deal.sourceRef) || already.weeks.has(dedupeKey(deal))) {
       // Only ever by the source's own reference. A week matched on the WEEK key is the same
       // week standing on somebody else's page — an owner lists on RedWeek and on VakayMood

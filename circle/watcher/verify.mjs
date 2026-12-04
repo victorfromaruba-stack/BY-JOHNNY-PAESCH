@@ -15,6 +15,9 @@
 //                              resort's rows at once). A page that came back empty, or short, is not
 //                              proof that thirty weeks vanished in half an hour; the seven-day rule
 //                              catches those if they really are gone
+//   out of range               any watched row whose price a night ALL IN is over the members' $250
+//                              (Victor, 26 Nov 2026; js/core/freshness.js overCeiling), or a new RedWeek
+//                              price that would take it there: retired, not repriced
 //   price not credible         any watched row — RedWeek, Interval, VakayMood — whose price a night is
 //                              under the floor or over the ceiling (judge.mjs) is retired: a figure can
 //                              be parsed correctly and still be impossible
@@ -24,6 +27,7 @@
 // verify.test.mjs without a network.
 
 import { implausiblyCheap, implausiblyDear } from './judge.mjs';
+import { overCeiling, ceilingWords } from '../js/core/freshness.js';
 
 /** "22 Oct", in Aruba (UTC-4, no daylight time) — the day a week was found gone. */
 export const arubaDay = (ms) => {
@@ -81,6 +85,11 @@ export function planVerify({ rows, redweek, slugOf, dealOf, settings = {}, now =
         out(r.source_ref, `price not credible: $${Math.round(l.usdNightly)} a night on RedWeek`, 'price');
         continue;
       }
+      // A new price over the members' $250 a night all in is retired as out of range, not repriced onto the board.
+      if (deal && overCeiling({ source: r.source, pointsTotal: deal.pointsTotal, nights: deal.nights ?? r.nights }, settings)) {
+        out(r.source_ref, `out of range: ${ceilingWords({ pointsTotal: deal.pointsTotal, nights: deal.nights ?? r.nights }, settings)}`, 'range');
+        continue;
+      }
       seen.push(r.source_ref);
       if (deal && deal.pointsTotal > 0 && deal.pointsTotal !== Number(r.points_total)) {
         reprice.push({ ref: r.source_ref, points: deal.pointsTotal, title: deal.title, note: deal.note, was: Number(r.points_total) });
@@ -101,6 +110,9 @@ export function planVerify({ rows, redweek, slugOf, dealOf, settings = {}, now =
     const f = { nights: r.nights, usdNightly: usd, usdTotal: usd * (r.nights || 1) };
     if (implausiblyCheap(f, cfg) || implausiblyDear(f, cfg)) {
       out(r.source_ref, `price not credible: $${Math.round(usd)} a night`, 'price');
+    } else if (overCeiling(r, settings)) {
+      // Members' ceiling (Victor, 26 Nov 2026): retired, never deleted; the row keeps its record and says why.
+      out(r.source_ref, `out of range: ${ceilingWords(r, settings)}`, 'range');
     }
   }
 

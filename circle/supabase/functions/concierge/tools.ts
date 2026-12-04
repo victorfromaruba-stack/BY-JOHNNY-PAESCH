@@ -138,7 +138,9 @@ async function boardFacts(ctx: Ctx, { stay_id = null, from = null, to = null, so
     .filter(d => !isDay(to) || d.from_date < to)
     .map(d => dealFacts(d, byId.get(d.stay_id), s))
     // Not seen for 7 days is retired by the database; a row the watcher has not caught up with yet is not offered.
-    .filter(f => !f.retired_by_age);
+    .filter(f => !f.retired_by_age)
+    // Over the members' $250 a night all in is out of range: the watcher retires it, Ian never offers it.
+    .filter(f => !f.over_ceiling);
   // Ian recommends only what was seen in the last 48 hours. The rest is shown as old, with the tap that re-checks it.
   const older = everything.filter(f => !f.fresh).sort((a, b) => a.per_night_usd - b.per_night_usd || a.from.localeCompare(b.from));
   const rows = everything

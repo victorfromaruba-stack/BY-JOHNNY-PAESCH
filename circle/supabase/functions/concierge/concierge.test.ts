@@ -694,3 +694,20 @@ Deno.test("the shared copies are the app's own modules, byte for byte (run share
   const { SHARED, render } = await import('./shared/sync.ts');
   for (const [src, dst] of SHARED) assertEquals(await Deno.readTextFile(new URL(`./shared/${dst}`, import.meta.url)), await render(src), `${dst} has drifted from circle/${src}`);
 });
+
+// The members' ceiling (Victor, 26 Nov; before the share, 4 Dec): $250.00 room rate offered, $250.01 not; the app agrees.
+Deno.test('Ian\'s members\' ceiling: $250.00 a night before the share is offered, $250.01 is not, and the number is the app\'s', async () => {
+  const c = await import('./compare.ts');
+  const f = await import('../../../js/core/freshness.js');
+  assertEquals(c.MEMBERS_MAX_NIGHTLY_USD, f.MEMBERS_MAX_NIGHTLY_USD);
+  const s = { pointsPerDollar: 100, serviceRate: 0.15 };
+  const wk = (pts: number, source = 'interval') => ({ id: `d${pts}`, stay_id: 'x', from_date: '2027-01-10', to_date: '2027-01-17', nights: 7,
+    points_total: pts, source, seen_at: new Date().toISOString() });
+  for (const [pts, over] of [[201250, false], [201264, true], [222180, true]] as const) {
+    assertEquals(c.dealFacts(wk(pts), undefined, s).over_ceiling, over, `${pts} points for 7 nights`);
+    assertEquals(f.overCeiling(wk(pts), s), over, 'the app agrees');
+  }
+  assertEquals(c.dealFacts(wk(201264, 'hotel'), undefined, s).over_ceiling, false, 'a typed rate is Victor\'s call');
+  assertEquals(c.implausibleWhy(39), 'under $40 a night', 'the floor is unchanged');
+  assertEquals(c.implausibleWhy(1501), 'over $1,500 a night', 'the cap is unchanged');
+});

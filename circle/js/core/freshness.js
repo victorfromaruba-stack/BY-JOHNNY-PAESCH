@@ -127,6 +127,27 @@ export function sinceWords(iso, now = Date.now()) {
   return `${day ? `${day} ` : ''}${clock(d)}`;
 }
 
+// ---------------------------------------------------------------- the members' ceiling
+// Victor, 26 Nov 2026: members see nothing over $250 a night. Victor, 4 Dec: the $250 is BEFORE the Circle's
+// share, so the room rate a night (points a night / points to the dollar / (1 + share)) is judged; a member
+// can read up to $287.50 all in at a 15% share. $250.00 is in, $250.01 is out. Watched sources only, like the
+// 7 days: a rate Victor types in himself is his call. The $40 floor and the $1,500 "cannot be true" cap
+// (watcher/judge.mjs) are a different test and stay as they are. Ian mirrors this (concierge/compare.ts).
+export const MEMBERS_MAX_NIGHTLY_USD = 250;
+/** Points a night: the row's own figure, else its total over its nights (no nights: one, the harsher way). */
+const pointsANight = (d) => Number(d?.pointsPerNight ?? d?.points_per_night)
+  || (Number(d?.pointsTotal ?? d?.points_total) || 0) / Math.max(1, Number(d?.nights) || 1);
+/** Room rate a night in dollars, the Circle's share taken out. settings: { pointsPerDollar, serviceRate }. */
+const roomNightly = (d, settings = {}) =>
+  pointsANight(d) / (Number(settings?.pointsPerDollar) || 100) / (1 + (Number(settings?.serviceRate) || 0));
+/** A watched week whose room rate a night (before the share) is over the members' $250. App and database shapes. */
+export function overCeiling(d, settings = {}) {
+  return WATCHED_SOURCES.includes(d?.source) && Math.round(roomNightly(d, settings) * 100) > MEMBERS_MAX_NIGHTLY_USD * 100;
+}
+/** "$276.00 a night before the share, over the members' $250": the reason a retired row carries. */
+export const ceilingWords = (d, settings = {}) =>
+  `$${roomNightly(d, settings).toFixed(2)} a night before the share, over the members' $${MEMBERS_MAX_NIGHTLY_USD}`;
+
 /** Weeks taken down today, by the watcher or by hand: status gone and a retirement time on today's date. */
 export function retiredToday(deals, now = new Date()) {
   const day = (t) => new Date(t).toDateString();

@@ -24,6 +24,10 @@ export const NEXT_DOOR_DAYS = 7;             // "a cheaper week next door": chec
 export const FLOOR_NIGHTLY = 40;
 // watcher/judge.mjs implausiblyDear (0b6c283): over $1,500 a night is a lost decimal point, not a price.
 export const CEILING_NIGHTLY = 1500;
+// The members' ceiling (Victor, 26 Nov; before the share, 4 Dec): a watched week whose room rate is over $250 a
+// night BEFORE the Circle's share (points a night / points to the dollar / (1 + share)) is never offered. Mirrors js/core/freshness.js
+// MEMBERS_MAX_NIGHTLY_USD / overCeiling; a test holds the two. Not the $1,500 above, which is "cannot be true".
+export const MEMBERS_MAX_NIGHTLY_USD = 250;
 // Far outside what the place itself charges: over 3x its dearest night or under a quarter of its
 // cheapest, all in. Generous on purpose (a villa is not a studio); it is there for misreads.
 export const BAND_HIGH = 3, BAND_LOW = 0.25;
@@ -168,6 +172,10 @@ export function dealFacts(d: Deal, stay: Stay | undefined, s: Settings, now = Da
     last_seen: lastSeenWords(seenMs, now),
     // The database retires these (not seen for 7 days); until the watcher has, Ian does not offer them.
     retired_by_age: WATCHED_SOURCES.includes(d.source) && seenMs != null && now - seenMs > RETIRE_DAYS * DAY,
+    // Over the members' $250 a night before the share, to the cent, as freshness.js overCeiling judges it.
+    over_ceiling: WATCHED_SOURCES.includes(d.source)
+      && Math.round((Number(d.points_per_night) || d.points_total / Math.max(1, d.nights || 1)) / ppd / (1 + (s.serviceRate || 0)) * 100)
+        > MEMBERS_MAX_NIGHTLY_USD * 100,
     peak_nights: bands.peak,
     listing: d.source_url || null,
     note: d.note || null,

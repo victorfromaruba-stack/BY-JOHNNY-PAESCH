@@ -240,6 +240,12 @@ This reverses the old line "reported, never retired automatically", for the watc
   retired" was exactly that; this keeps it where it still applies). A resort that did not answer
   verifies nothing. Any watched row whose price a night is under $40 or over $1,500 is retired as "price
   not credible", whatever its age: a figure can be parsed correctly and still be impossible.
+  **Members' ceiling (Victor 26 Nov, "before the share" 4 Dec 2026):** any RedWeek, Interval or VakayMood
+  row whose room rate a night BEFORE the Circle's 15% share is over $250 (points / pointsPerDollar /
+  (1 + serviceRate); members see up to $287.50 all in) is retired as "out of range", never deleted, and
+  hidden from Stays and from Ian. A new RedWeek price over it is retired, not repriced. Rates typed by
+  hand (hotel rows) are exempt. One rule, one place: `js/core/freshness.js` `overCeiling`, mirrored in
+  Ian's `compare.ts`; the $40 floor, $1,500 cap, 7-day freshness and RedWeek re-checks all still apply.
 - **The tap** (`record_board_tap`, opening the Stays LIST, not a place): a board re-check, at most once
   per 15 minutes, that reads **no RedWeek** (see below); later lists are served by it and the top of Stays
   says "Board checked N min ago". Interval is read on that tap only inside the box at the top (the Aruba

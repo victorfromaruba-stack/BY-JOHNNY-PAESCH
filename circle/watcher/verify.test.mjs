@@ -51,10 +51,9 @@ const slugOf = (stayId) => (stayId === 'stay-surf' ? SLUG : null);
 /** A live row as the board holds it. */
 const live = (ref, over = {}) => ({ id: `id-${ref}`, source: 'redweek', source_ref: `redweek:${ref}`, stay_id: 'stay-surf', nights: 7, points_total: 0, title: 'x', ...over });
 const surfRows = () => [
-  live('R1503417', { points_total: points('R1503417') }),                      // still listed, same price
   live('R1493294', { points_total: points('R1493294') }),                      // still listed, same price
-  live('R1499724', { points_total: 100000 }),                                  // still listed, price moved
-  live('R1514382', { points_total: points('R1514382') }),                      // rented
+  live('R1520876', { points_total: 100000, nights: 5 }),                       // still listed, price moved
+  live('R1514382', { points_total: 175000 }),                                  // rented (stored under the $250 ceiling)
   live('R7777777', { points_total: 150000 }),                                  // no longer on the page
 ];
 const ok = (ls = listings) => new Map([[SLUG, { ok: true, listings: ls }]]);
@@ -62,12 +61,12 @@ const ok = (ls = listings) => new Map([[SLUG, { ok: true, listings: ls }]]);
 // ================================================================ the plan, as a pure decision
 test('still listed: the clock moves, an unchanged price stays; a changed price is repriced with the title that carries it', () => {
   const p = planVerify({ rows: surfRows(), redweek: ok(), slugOf, dealOf, settings, now: T0, cfg: CFG });
-  assert.deepEqual(p.seen.sort(), ['redweek:R1493294', 'redweek:R1499724', 'redweek:R1503417']);
+  assert.deepEqual(p.seen.sort(), ['redweek:R1493294', 'redweek:R1520876']);
   assert.equal(p.reprice.length, 1);
-  assert.equal(p.reprice[0].ref, 'redweek:R1499724');
+  assert.equal(p.reprice[0].ref, 'redweek:R1520876');
   assert.equal(p.reprice[0].was, 100000);
-  assert.equal(p.reprice[0].points, points('R1499724'));
-  assert.match(p.reprice[0].title, /owner asking \$271 a night on RedWeek/, 'the asking price in the title moved with the price');
+  assert.equal(p.reprice[0].points, points('R1520876'));
+  assert.match(p.reprice[0].title, /owner asking \$250 a night on RedWeek/, 'the asking price in the title moved with the price');
 });
 
 test('rented, and no longer listed: retired with the day and the source', () => {
@@ -78,7 +77,7 @@ test('rented, and no longer listed: retired with the day and the source', () => 
   assert.equal(by['redweek:R7777777'].why, 'gone from RedWeek on 22 Oct');
   assert.equal(by['redweek:R7777777'].kind, 'absent');
   assert.equal(p.retire.length, 2);
-  assert.deepEqual(p.counts, { verified: 5, repriced: 1, retired: 2 });
+  assert.deepEqual(p.counts, { verified: 4, repriced: 1, retired: 2 });
   assert.equal(arubaDay(Date.parse('2026-12-01T02:00:00Z')), '30 Nov', 'the day is Aruba\'s, not UTC\'s');
 });
 
@@ -92,7 +91,7 @@ test('a resort that did not answer teaches nothing: no clock moves and nothing r
 test('a page that came back empty, or lost most of the resort at once, is not proof that the weeks are gone', () => {
   const empty = planVerify({ rows: surfRows(), redweek: ok([]), slugOf, dealOf, settings, now: T0, cfg: CFG });
   assert.equal(empty.retire.length, 0, 'an empty page retires nothing');
-  const few = listings.filter((l) => l.externalId === 'R1503417');          // 4 of 5 rows missing
+  const few = listings.filter((l) => l.externalId === 'R1503417');          // all 4 rows missing
   const lost = planVerify({ rows: surfRows(), redweek: ok(few), slugOf, dealOf, settings, now: T0, cfg: CFG });
   assert.equal(lost.retire.filter((x) => x.kind === 'absent').length, 0, 'more than half missing at once: none are taken down on absence');
   const rented = planVerify({ rows: surfRows(), redweek: ok(), slugOf, dealOf, settings, now: T0, cfg: CFG }).retire.filter((x) => x.kind === 'rented');
@@ -193,7 +192,7 @@ test('the count of weeks "not seen for 7 days" leaves out the days RedWeek was o
     const noOutage = [], withOutage = [];
     await verify(circleFor(sb), { listings: [], okSlugs: [], log: (l) => noOutage.push(l), outages: [] });
     await verify(circleFor(sb), { listings: [], okSlugs: [], log: (l) => withOutage.push(l), outages: [{ source: 'redweek', since: '2020-01-01T00:00:00Z', until: null }] });
-    assert.ok(noOutage.some((l) => /5 not seen for 7 days \(RedWeek's days out not counted\)/.test(l)), noOutage.join('\n'));
+    assert.ok(noOutage.some((l) => /4 not seen for 7 days \(RedWeek's days out not counted\)/.test(l)), noOutage.join('\n'));
     assert.ok(!withOutage.some((l) => /not seen for 7 days \(/.test(l)), 'RedWeek has been out since 2020: none of its rows is old: ' + withOutage.join('\n'));
   } finally { sb.close(); }
 });
@@ -318,4 +317,17 @@ test('a tap on one stay and a tap on the list in the same poll are two different
 
 test('in the end, nothing in this file reached a real host', () => {
   assert.deepEqual(tried, []);
+});
+
+// The members' ceiling (Victor, 26 Nov 2026; before the 15% share, 4 Dec): $250.00 a night stays, more retires as out of range.
+test('planVerify: $250.00 a night before the share stays live, more is retired out of range, and the floor and cap still apply', () => {
+  const row = (ref, pts, source = 'interval') => ({ source, source_ref: ref, stay_id: 's', points_total: pts, nights: 7, title: 't' });
+  const plan = planVerify({ rows: [row('interval:at', 7 * 28750), row('interval:over', 7 * 28752), row('interval:cheap', 7 * 3000), row('vakaymood:dear', 7 * 200000)],
+    redweek: new Map(), slugOf: () => null, dealOf: () => null, settings: { pointsPerDollar: 100, serviceRate: 0.15 } });
+  const why = Object.fromEntries(plan.retire.map((x) => [x.ref, x]));
+  assert.equal(why['interval:at'], undefined, '$250.00 before the share ($287.50 all in) passes');
+  assert.equal(why['interval:over']?.kind, 'range');
+  assert.match(why['interval:over'].why, /^out of range: \$250\.02 a night before the share, over the members' \$250$/);
+  assert.equal(why['interval:cheap']?.kind, 'price', 'the $40 floor still says "not credible"');
+  assert.equal(why['vakaymood:dear']?.kind, 'price', 'the $1,500 cap still says "not credible"');
 });

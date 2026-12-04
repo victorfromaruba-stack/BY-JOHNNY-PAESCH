@@ -277,3 +277,28 @@ test('the migrations say what was decided: dates carried by a tap, widened not d
   assert.ok(schema.includes(sql), 'schema.sql carries the tap-window text whole');
   assert.ok(schema.includes(out), 'and the outage text whole');
 });
+
+// The members' ceiling (Victor, 26 Nov; before the share, 4 Dec): $250.00 a night room rate passes, $250.01 is refused.
+test('the members\' $250 ceiling: judged before the Circle\'s share, $250.00 shown, $250.01 not', async () => {
+  const { overCeiling, ceilingWords, MEMBERS_MAX_NIGHTLY_USD } = await import('./freshness.js');
+  const { Store } = await import('./store.js').catch(() => ({}));
+  assert.equal(MEMBERS_MAX_NIGHTLY_USD, 250);
+  const S = { pointsPerDollar: 100, serviceRate: 0.15 };
+  const wk = (pts, source = 'redweek') => ({ source, nights: 7, pointsTotal: pts * 7 });
+  assert.equal(overCeiling(wk(28750), S), false, '$250.00 room rate ($287.50 all in) passes');
+  assert.equal(overCeiling(wk(28752), S), true, '$250.01 room rate is refused');
+  assert.equal(overCeiling(wk(31740), S), true, 'the cheapest live RedWeek week on 4 Dec ($276 room, $317.40 all in) is out');
+  assert.equal(overCeiling(wk(25001), { pointsPerDollar: 100, serviceRate: 0 }), true, 'no share: $250.01 is out');
+  assert.equal(overCeiling({ source: 'interval', points_total: 201264, nights: 7 }, S), true, 'database shape, a cent over');
+  assert.equal(overCeiling({ source: 'interval', points_per_night: 28750, nights: 7, points_total: 9999999 }, S), false, 'the row\'s own nightly figure wins');
+  assert.equal(overCeiling(wk(90000, 'hotel'), S), false, 'a rate Victor typed is his call');
+  assert.equal(overCeiling(wk(4000), S), false, 'the floor is judge.mjs\'s business, not this');
+  assert.equal(ceilingWords(wk(31740), S), '$276.00 a night before the share, over the members\' $250');
+  if (Store) {
+    const s = Object.create(Store.prototype);
+    s.state = { settings: S, deals: [
+      { id: 'in', status: 'live', source: 'interval', nights: 7, pointsTotal: 201250, seenAt: new Date().toISOString() },
+      { id: 'out', status: 'live', source: 'redweek', nights: 7, pointsTotal: 201264, seenAt: new Date().toISOString() }] };
+    assert.deepEqual(s.liveDeals().map(d => d.id), ['in'], 'Stays (Store and SupabaseStore share liveDeals) drops the one over');
+  }
+});

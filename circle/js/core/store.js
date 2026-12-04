@@ -7,7 +7,7 @@ import { uid, nowIso, sum, monthKey, fmtMonth, nightsBetween, safeUrl, arubaDate
 import { DEFAULT_SETTINGS, splitContribution, tierFor, quoteStay, monthsToAfford, fromPoints, seatPoints, pointsPerMonth, hotelOwedUsd } from './money.js';
 import { VOCAB, initialsOf, refFor } from './vocab.js';
 import { standingFrom, rankFor, RANKS, effectiveTier } from './standing.js';
-import { isStale, retiredToday } from './freshness.js';
+import { isStale, overCeiling, retiredToday } from './freshness.js';
 import { sameName } from './names.js';
 import { shrinkImage, blobToDataUrl } from './image.js';
 
@@ -2046,7 +2046,9 @@ export class Store {
     // Not seen for seven days is not live (freshness.js). The watcher retires such a row in the database;
     // this is the same test applied here, so a watcher that is down for a week cannot leave last week's
     // prices on the front page.
-    return this.deals().filter(d => d.status === 'live' && (!d.expiresAt || d.expiresAt > now) && !isStale(d));
+    // Over the members' $250 a night before the share is not shown either (freshness.js overCeiling; the watcher retires it).
+    return this.deals().filter(d => d.status === 'live' && (!d.expiresAt || d.expiresAt > now) && !isStale(d)
+      && !overCeiling(d, this.settings));
   }
   /**
    * THE BOARD. A week posted ahead of the hour its board opens: the place shows, the price does
