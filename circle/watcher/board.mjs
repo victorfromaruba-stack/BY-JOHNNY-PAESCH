@@ -116,7 +116,7 @@ export async function judgeAndPost({ circle, found, catalog, cfg, log, dry = fal
   for (const f of good) {
     const deal = asDeal(f, cfg, settings);
     if (!deal) { log(`  could not price ${f.source} ${f.from} at ${f.resortName || f.ourName || '?'} — skipped`); continue; }
-    // The members' ceiling (Victor, 26 Nov 2026): over $250 a night all in never goes up (js/core/freshness.js).
+    // The members' ceiling (Victor, 26 Nov 2026): over $250 a night before the share never goes up (js/core/freshness.js).
     if (overCeiling(deal, settings)) { log(`  not posted ${deal.sourceRef}: ${ceilingWords(deal, settings)}`); continue; }
     if (already.refs.has(deal.sourceRef) || already.weeks.has(dedupeKey(deal))) {
       // Only ever by the source's own reference. A week matched on the WEEK key is the same

@@ -15,7 +15,7 @@
 //                              resort's rows at once). A page that came back empty, or short, is not
 //                              proof that thirty weeks vanished in half an hour; the seven-day rule
 //                              catches those if they really are gone
-//   out of range               any watched row whose price a night ALL IN is over the members' $250
+//   out of range               any watched row whose room rate a night BEFORE the share is over the members' $250
 //                              (Victor, 26 Nov 2026; js/core/freshness.js overCeiling), or a new RedWeek
 //                              price that would take it there: retired, not repriced
 //   price not credible         any watched row — RedWeek, Interval, VakayMood — whose price a night is
@@ -85,7 +85,7 @@ export function planVerify({ rows, redweek, slugOf, dealOf, settings = {}, now =
         out(r.source_ref, `price not credible: $${Math.round(l.usdNightly)} a night on RedWeek`, 'price');
         continue;
       }
-      // A new price over the members' $250 a night all in is retired as out of range, not repriced onto the board.
+      // A new price over the members' $250 a night before the share is retired as out of range, not repriced onto the board.
       if (deal && overCeiling({ source: r.source, pointsTotal: deal.pointsTotal, nights: deal.nights ?? r.nights }, settings)) {
         out(r.source_ref, `out of range: ${ceilingWords({ pointsTotal: deal.pointsTotal, nights: deal.nights ?? r.nights }, settings)}`, 'range');
         continue;
