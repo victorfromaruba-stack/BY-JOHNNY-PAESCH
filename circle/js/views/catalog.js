@@ -10,7 +10,7 @@ import { toast, sheet, confirmDialog, setBusy, chip, statusLabel } from '../ui/c
 import { shareText, appHash, boardForGroup } from '../core/share.js';
 import { icon } from '../ui/icons.js';
 import { routeSvg, islandSvg } from '../ui/art.js';
-import { isStale, sinceWords, redweekWords } from '../core/freshness.js';
+import { isStale, sinceWords, redweekWords, intervalPanel, intervalWords } from '../core/freshness.js';
 import { CHIPS, chipWindow, chipFor, clampWindow, dayOf, loadWindow, saveWindow, overlaps, windowWords } from '../core/window.js';
 import { addWatchSheet, dealList, byNight, byBoard, wireDealActions, postDealSheet, pasteListingSheet, daysUntil, dealCover, nightly, dropWhen, SOURCES, shortRange, usdNight } from './deals.js';
 import { openWeeks, resortForStay, bedroomsOf } from './live.js';
@@ -172,6 +172,7 @@ export function stays({ store, go, query = {} }) {
       <div id="board"></div>
       <div id="mine"></div>
       <div id="soon"></div>
+      <div id="interval"></div>
       <div id="deals"></div>
       <div id="places"></div>
       <p class="tiny muted" id="colophon" style="margin-top:34px" hidden></p>
@@ -234,7 +235,10 @@ export function stays({ store, go, query = {} }) {
     const everything = [...posted, ...drafts];
     // Only the weeks that overlap the dates being looked for; Interval first and cheapest a night within that,
     // exactly as before. What the board is MADE of (the colophon, the no-Interval note) still speaks of all of it.
-    const ranked = everything.filter(d => overlaps(d, win)).sort(byBoard());
+    // An Interval week that fails the floor ($40 a night) or the cap is not shown at all: parsed right, still impossible.
+    const panel = intervalPanel(store.deals(), s);
+    const ivLive = new Set(panel.live.map(d => d.id));
+    const ranked = everything.filter(d => (d.source !== 'interval' || ivLive.has(d.id)) && overlaps(d, win)).sort(byBoard());
     const folioOf = new Map(ranked.map((d, i) => [d.id, i + 1]));
     const all = ranked;
     count.textContent = `${ranked.length} open`;
@@ -296,7 +300,20 @@ export function stays({ store, go, query = {} }) {
         </a>`));
       }
     }
-    const rest = all.slice(1);
+    // The Interval section is always on the page: its weeks when there are any, and a plain sentence when there are none.
+    const ivSlot = wrap.querySelector('#interval');
+    ivSlot.replaceChildren();
+    {
+      const ivWeeks = all.filter(d => ivLive.has(d.id));
+      const words = ivWeeks.length ? intervalWords({ live: ivWeeks, lastMs: panel.lastMs })
+        : panel.live.length ? `${panel.live.length} Interval Getaway${panel.live.length === 1 ? ' is' : 's are'} on the board, none for ${windowWords(win, today)}. Widen the dates above, or ask Ian.`
+        : intervalWords(panel);
+      ivSlot.appendChild(el(`<div class="running-head"><h2>Interval Getaways</h2><p class="eyebrow">whole weeks · cheapest a night first</p></div>`));
+      ivSlot.appendChild(el(`<p class="small" id="interval-words">${escapeHtml(words)}</p>`));
+      if (ivWeeks.length) dealList(ivSlot, ivWeeks, { store, me, canEdit, first: 6, key: 'interval', inPlace: false, noun: 'Interval Getaways', folioOf });
+      ivSlot.appendChild(el(`<div class="row"><a class="link-rule" href="#/concierge">Ask Ian to check Interval</a></div>`));
+    }
+    const rest = all.slice(1).filter(d => d.source !== 'interval');
     if (rest.length) {
       dealsSlot.appendChild(el(`<div class="running-head"><h2>The other <b class="num">${rest.length}</b></h2><p class="eyebrow">Interval first · cheapest a night</p></div>`));
       dealList(dealsSlot, rest, { store, me, canEdit, first: FIRST - 1, key: 'stays', inPlace: false, noun: 'open', folioOf, group: true });

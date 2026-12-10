@@ -143,7 +143,14 @@ export class IntervalSession {
   async go(path) {
     const url = new URL(path, this.origin);
     if (!this.allows(url.hostname)) throw new Error(`Refusing to visit ${url.hostname} — not Interval`);
-    await this.page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: this.waits.nav });
+    // A bare 4xx/5xx with no page (Chromium: ERR_HTTP_RESPONSE_CODE_FAILURE) is an answer, not a crash: the status was
+    // recorded by the response listener and snap() hands it to classify(), which stops on a 403/429. 9 Dec 2026: a dead
+    // saved session got a bare answer here, it was thrown as a failure, and nothing signed in or even named the status.
+    await this.page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: this.waits.nav })
+      .catch((e) => {
+        if (/ERR_UNEXPECTED_PROXY_AUTH|ERR_PROXY_AUTH/.test(e.message)) { this.last = 407; return; }   // the proxy's own refusal, with no page
+        if (!/ERR_HTTP_RESPONSE_CODE_FAILURE/.test(e.message)) throw e;
+      });
   }
 
   /** What the page says right now: enough for classify() to judge, and nothing about who is signed in. */

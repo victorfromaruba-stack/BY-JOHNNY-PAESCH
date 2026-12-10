@@ -277,6 +277,7 @@ async function startInterval() {
     req.on('end', () => {
       const a = u.searchParams.get('a');
       if (u.pathname === '/web/my/auth/loginPage') {
+        if (S.mode === 'proxy-407-login') { res.writeHead(407); return res.end(); }
         if (S.mode === 'forbidden-login') return send(403, '<h1>Forbidden</h1>');
         if (S.mode === 'challenge-login') return send(200, CHALLENGE);
         if (S.mode === 'wall-over-form') return send(200, LOGIN().replace('<form name', '<p>We have detected unusual activity. Complete the captcha below.</p><form name'));
@@ -288,6 +289,12 @@ async function startInterval() {
         if (S.mode === 'refuse') return send(200, LOGIN('Invalid username or password'));
         const id = `sess${++S.n}`; S.sessions.add(id);
         return send(200, HOLD(S.mode !== 'hold-forever'), { 'set-cookie': `IVSESS=${id}; Path=/` });
+      }
+      if (u.pathname === '/web/cs' && a === '0' && cookies.IVSESS === 'oldsess') {      // a session saved long ago: Interval answers its landing with a bare status and no page (Chromium: ERR_HTTP_RESPONSE_CODE_FAILURE)
+        if (S.mode === 'expired-401') { res.writeHead(401); return res.end(); }
+        if (S.mode === 'expired-403') { res.writeHead(403); return res.end(); }
+        if (S.mode === 'expired-503') { res.writeHead(503); return res.end(); }
+        if (S.mode === 'proxy-407') { res.writeHead(407); return res.end(); }
       }
       if (u.pathname === '/web/cs' && a === '0') { S.k = 0; return send(200, authed ? LANDING : ANON); }       // a new scan starts at the landing page
       if (u.pathname === '/web/cs' && a === '1001' && req.method === 'POST') {
@@ -551,6 +558,62 @@ test('a 403 is a full stop, whichever page it comes on', e2e, async () => {
       assert.ok(w.cards()['interval-watcher']);
     } finally { w.close(); }
   }
+});
+
+const oldSession = (file) => writeFileSync(file, JSON.stringify({ cookies: [{ name: 'IVSESS', value: 'oldsess', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }), { mode: 0o600 });
+
+test('A DEAD SAVED SESSION (landing answers a bare 401, 9 Dec 2026): forgotten, one fresh sign-in inside the same caps, and the scan goes on', e2e, async () => {
+  const w = await world({ mode: 'expired-401' });
+  try {
+    oldSession(w.sessionFile);
+    const [row] = await w.tap(RBK);
+    assert.equal(row.scan.ran, true);
+    assert.equal(row.scan.covered, true, row.scan.why);
+    assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 1, 'one fresh sign-in, not none and not a loop');
+    assert.equal(w.ivHits(/POST \/web\/cs\?a=1001/), SCAN.maxSearches);
+    assert.equal(intervalStopped(), null);
+    assert.ok(w.lines.some((l) => /saved session has expired/.test(l)));
+  } finally { w.close(); }
+});
+
+test('a bare 403 on the saved session\'s landing is a full stop, not an "expired session": no sign-in is tried', e2e, async () => {
+  const w = await world({ mode: 'expired-403' });
+  try {
+    oldSession(w.sessionFile);
+    const [row] = await w.tap(RBK);
+    assert.equal(row.scan.stopped, true);
+    assert.match(row.scan.why, /403/);
+    assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 0, 'nothing typed');
+    assert.ok(existsSync(w.stopFile));
+    assert.equal(w.stopPushes().length, 1);
+  } finally { w.close(); }
+});
+
+test('a 407 from the PROXY is not an expired session: the saved session is kept, no sign-in is spent, and the words name the proxy', e2e, async () => {
+  for (const mode of ['proxy-407', 'proxy-407-login']) {
+    const w = await world({ mode });
+    try {
+      if (mode === 'proxy-407') oldSession(w.sessionFile);
+      const [row] = await w.tap(RBK);
+      assert.equal(row.scan.covered, false, mode);
+      assert.match(row.scan.why, /proxy answered 407/, mode);
+      assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 0, 'nothing typed');
+      if (mode === 'proxy-407') assert.ok(existsSync(w.sessionFile), 'the session was not thrown away');
+      assert.equal(intervalStopped(), null, '407 is not a wall');
+    } finally { w.close(); }
+  }
+});
+
+test('Interval down (a bare 503 on the landing) is said plainly and does not burn a sign-in', e2e, async () => {
+  const w = await world({ mode: 'expired-503' });
+  try {
+    oldSession(w.sessionFile);
+    const [row] = await w.tap(RBK);
+    assert.equal(row.scan.covered, false);
+    assert.match(row.scan.why, /503/);
+    assert.equal(w.ivHits(/POST \/web\/my\/auth\/login$/), 0);
+    assert.equal(intervalStopped(), null);
+  } finally { w.close(); }
 });
 
 test('a captcha wall at the login page stops before a password is typed', e2e, async () => {

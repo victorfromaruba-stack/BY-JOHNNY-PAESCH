@@ -153,3 +153,25 @@ export function retiredToday(deals, now = new Date()) {
   const day = (t) => new Date(t).toDateString();
   return (deals || []).filter((d) => d.status === 'gone' && d.retiredAt && day(d.retiredAt) === day(now)).length;
 }
+
+// ---------------------------------------------------------------- the Interval section of Stays
+// Victor, 9 Dec 2026, the fifth time of asking: Stays showed members nothing of Interval, and nothing said why. The
+// section is always there. It lists the Getaways that are live AND believable, and when there are none it says so,
+// with when one was last seen and a way to ask. It never says available, confirmed or sold out.
+export const CREDIBLE_NIGHTLY_USD = Object.freeze({ min: 40, max: 1500 });   // watcher/judge.mjs: a night under $40 or over $1,500 cannot be true
+/** Live Interval weeks a member may see (7-day clock, $250 ceiling, $40 floor and $1,500 cap on the room rate a night), and when any Interval week was last seen. */
+export function intervalPanel(deals, settings = {}, now = Date.now()) {
+  const all = (deals || []).filter((d) => d?.source === 'interval' && !d.draft);
+  const live = all.filter((d) => {
+    const n = roomNightly(d, settings);
+    return d.status === 'live' && !isStale(d, now) && !overCeiling(d, settings) && n >= CREDIBLE_NIGHTLY_USD.min && n <= CREDIBLE_NIGHTLY_USD.max;
+  });
+  const lastMs = Math.max(0, ...all.map((d) => seenMs(d) || 0)) || null;
+  return { live, lastMs };
+}
+/** One plain sentence for the section: how many, and when Interval was last seen on the board. Never a verdict. */
+export function intervalWords({ live, lastMs }, now = Date.now()) {
+  const when = lastMs ? seenWords({ seenAt: new Date(lastMs).toISOString() }, now).replace(/^seen /, '') : '';
+  if (live.length) return `${live.length} Interval Getaway${live.length === 1 ? '' : 's'} on the board, each with when it was last seen. Weeks only, never by the night. Victor re-checks one on Interval before you act on it.`;
+  return `No Interval Getaway is on the board right now. ${when ? `The last one on the board was seen ${when}` : 'No Interval week has been seen here yet'}. Interval is looked at by hand and when a member opens Stays, not around the clock, so a quiet board is not proof there is nothing. Ask Ian and Victor will look on Interval for the dates you want.`;
+}

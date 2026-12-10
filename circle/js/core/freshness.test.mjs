@@ -8,7 +8,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isStale, isFresh, seenWords, ageDays, boardOrder, retiredToday, seenMs, RETIRE_AFTER_DAYS, FRESH_HOURS, WATCHED_SOURCES, setOutages, outages, pausedMs, atWords, sinceWords, redweekWords } from './freshness.js';
+import { isStale, isFresh, seenWords, ageDays, boardOrder, retiredToday, seenMs, RETIRE_AFTER_DAYS, FRESH_HOURS, WATCHED_SOURCES, setOutages, outages, pausedMs, atWords, sinceWords, redweekWords, intervalPanel, intervalWords } from './freshness.js';
 import { Store, emptyState } from './store.js';
 import { SupabaseStore } from './supabase-store.js';
 
@@ -301,4 +301,27 @@ test('the members\' $250 ceiling: judged before the Circle\'s share, $250.00 sho
       { id: 'out', status: 'live', source: 'redweek', nights: 7, pointsTotal: 201264, seenAt: new Date().toISOString() }] };
     assert.deepEqual(s.liveDeals().map(d => d.id), ['in'], 'Stays (Store and SupabaseStore share liveDeals) drops the one over');
   }
+});
+
+test('the Interval section: only live, fresh, believable weeks; and with none it says so with when one was last seen', () => {
+  const settings = { pointsPerDollar: 100, serviceRate: 0.15 };
+  const wk = (id, usdNight, seen, extra = {}) => ({ id, source: 'interval', status: 'live', seenAt: ago(seen), postedAt: ago(seen), nights: 7, pointsPerNight: Math.round(usdNight * 100 * 1.15), ...extra });
+  const p = intervalPanel([
+    wk('ok', 90.5, 3 * H),
+    wk('old', 90.5, 9 * D),                     // not seen for 9 days: retired
+    wk('seventyone', 10.14, 2 * H),             // the $71 week at Barceló, 17 Oct: $10 a night cannot be true
+    wk('dear', 300, 2 * H),                     // over the members' $250
+    wk('gone', 90.5, 2 * H, { status: 'gone' }),
+    { ...wk('rw', 90.5, 2 * H), source: 'redweek' },
+  ], settings, NOW);
+  assert.deepEqual(p.live.map((d) => d.id), ['ok']);
+  assert.equal(p.lastMs, NOW - 2 * H, 'the last Interval week seen, retired or not');
+  assert.match(intervalWords(p, NOW), /^1 Interval Getaway on the board/);
+  const none = intervalPanel([wk('old', 90.5, 29 * D)], settings, NOW);
+  assert.deepEqual(none.live, []);
+  const words = intervalWords(none, NOW);
+  assert.match(words, /No Interval Getaway is on the board right now\. The last one on the board was seen 29 days ago/);
+  assert.match(words, /Ask Ian/);
+  assert.doesNotMatch(words, /available|confirmed|sold out/i);
+  assert.match(intervalWords(intervalPanel([], settings, NOW), NOW), /No Interval week has been seen here yet/);
 });

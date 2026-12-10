@@ -317,6 +317,7 @@ export function makeStopAnnouncer({ putCard, tell }) {
 }
 
 // ---------------------------------------------------------------- the scan
+const PROXY_407 = 'the proxy answered 407 (Proxy Authentication Required): iProyal is refusing the proxy login in the locked box, so nothing can reach Interval. Victor must renew or correct the proxy line - this is not Interval refusing anything';
 class Soft extends Error {}          // something went wrong that is not a stop: say it, count it, do not retry
 
 /**
@@ -376,7 +377,12 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
         const v = classify(snap);
         if (v.stop) throw new IntervalStop(v.stop);
         signedIn = !!v.signedIn;
-        if (!signedIn) { session.forget(); log('  Interval: the saved session has expired'); }
+        // 407 is the PROXY turning the browser away (its login for the iProyal line is refused), not Interval and not the session:
+        // keep the session, spend no sign-in, and say whose answer it was. (10 Dec 2026: read as "expired", it deleted a session that was never tested.)
+        if (snap.status === 407) throw new Soft(PROXY_407);
+        // Interval itself failing (5xx) says nothing about the session: do not forget it, do not spend a sign-in.
+        if (!signedIn && snap.status >= 500) throw new Soft(`Interval answered ${snap.status} on its landing page — it is not answering, so not signing in`);
+        if (!signedIn) { session.forget(); log(`  Interval: the saved session has expired (landing answered ${snap.status ?? 'no status'})`); }
       }
       if (!signedIn && !canSignIn) {
         // A run that is not a member's tap (the one-off whole-island read) never signs in: it uses the
@@ -393,6 +399,7 @@ export function makeIntervalScanner({ armed = () => true, stateFile, makeSession
         const si = await session.signIn({ guard: (snap) => !!classify(snap).stop });
         const v = classify(si);
         if (v.stop) throw new IntervalStop(v.stop);
+        if (si.status === 407) throw new Soft(PROXY_407);
         if (si.noForm) throw new Soft('the sign-in form was not on the login page');
         if (!v.signedIn) {
           state.refusals = (state.refusals || 0) + 1;
