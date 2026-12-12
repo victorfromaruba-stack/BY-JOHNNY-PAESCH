@@ -1312,6 +1312,9 @@ p.stamp { white-space: normal; }
 .running-head h2 svg { width: .8em; height: .8em; vertical-align: -.08em; margin-right: .3em; }
 .running-head .eyebrow { flex: 1 1 auto; text-align: right; }
 .running-head .eyebrow { margin: 0; }
+/* The board with nothing on it: what to do next, in the masthead where the price would have been. */
+.board-none { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.board-none .lede { margin: 0; }
 .rule-block { padding-block: var(--s-4); border-top: 1px solid var(--hairline); }
 .stack > .rule-block:first-child { border-top: 0; padding-top: 0; }
 .stack > .rule-block + .rule-block { padding-top: var(--s-4); }

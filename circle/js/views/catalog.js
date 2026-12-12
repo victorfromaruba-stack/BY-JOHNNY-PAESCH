@@ -149,9 +149,10 @@ export function stays({ store, go, query = {} }) {
       <div id="lead"></div>
       <header class="masthead">
         <p class="eyebrow">The board · <span class="num" id="count">…</span></p>
-        <h1>What is <em class="ac">open</em>.</h1>
+        <h1 id="board-h">What is <em class="ac">open</em>.</h1>
         <p class="open-num"><b class="num" id="open-fig">…</b><span id="open-unit"></span></p>
-        <p class="dateline">Interval first, then the owners’ weeks; each group cheapest a night first, and what was seen lately above what was not. <span id="asof">Looking at what owners have open…</span></p>
+        <p class="dateline" id="board-line">Interval first, then the owners’ weeks; each group cheapest a night first, and what was seen lately above what was not. <span id="asof">Looking at what owners have open…</span></p>
+        <div class="board-none" id="board-none" hidden></div>
         <p class="stamp" id="board-check" hidden></p>
         <button type="button" class="link-rule no-print" id="tell-board">Send this to the group</button>
         <div class="small muted" id="reach" hidden></div>
@@ -254,6 +255,17 @@ export function stays({ store, go, query = {} }) {
         unit.textContent = places === 1 ? 'place' : 'places';
       }
     }
+    // Nothing to show is a state of its own, said at the top with what to do about it: the heading stops
+    // promising weeks, and the way to hear about the next one is a button, not a line under the date boxes.
+    const none = !loading && !ranked.length;
+    wrap.querySelector('#board-h').innerHTML = none ? `Nothing <em class="ac">open</em> ${everything.length ? 'for these dates' : 'right now'}.` : 'What is <em class="ac">open</em>.';
+    wrap.querySelector('#board-line').hidden = none;
+    wrap.querySelector('#tell-board').hidden = none;
+    const noneBox = wrap.querySelector('#board-none');
+    noneBox.hidden = !none;
+    noneBox.innerHTML = !none ? '' : `<p class="lede">${everything.length ? `The board has weeks, none of them for <span class="num">${escapeHtml(windowWords(win, today))}</span>. Widen the dates below, or` : 'The board fills as weeks are found. Until then,'} open a place and put your dates in: Victor prices any nights.</p>
+      <div class="row"><a class="btn" href="#/watching">${icon('bell', { size: 16 })}Set a watch</a><a class="link-rule" href="#/concierge">Ask Ian</a></div>
+      <p class="small muted">A watch tells you the moment a week that fits goes up.</p>`;
     asof.innerHTML = res ? datelineOf(res, ranked.length, lastSeenOf(ranked)) : 'Looking at what owners have open at the places we stay…';
     const note2 = res ? reachNote(res) : '';
     reach.hidden = !note2;
@@ -317,8 +329,6 @@ export function stays({ store, go, query = {} }) {
     if (rest.length) {
       dealsSlot.appendChild(el(`<div class="running-head"><h2>The other <b class="num">${rest.length}</b></h2><p class="eyebrow">Interval first · cheapest a night</p></div>`));
       dealList(dealsSlot, rest, { store, me, canEdit, first: FIRST - 1, key: 'stays', inPlace: false, noun: 'open', folioOf, group: true });
-    } else if (!loading && !all.length) {
-      dealsSlot.appendChild(el(`<div class="rule-block"><p class="small muted">${everything.length ? `Nothing on the board for <span class="num">${escapeHtml(windowWords(win, today))}</span>. Widen the dates above, or open` : 'Nothing open right now. Open'} a place below and put your dates in — Victor prices any nights.</p><a class="link-rule" href="#/watching">Set a watch and hear the moment something opens</a></div>`));
     }
   };
   const load = () => {
