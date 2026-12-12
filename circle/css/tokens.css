@@ -58,8 +58,8 @@
   /* type — two registers and one apparatus face. The serif is for what is said (titles, the one
      italic word); the sans is for what is read and pressed; the mono is for every figure and
      every piece of apparatus: eyebrows, stamps, folios, datelines, table heads, nav labels. */
-  --font-display: "Instrument Serif", "Instrument Serif Fallback", Georgia, "Times New Roman", serif;
-  --font-body: "Instrument Sans", "Instrument Sans Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Sorts Mill Goudy", "Circle Serif Fallback", Georgia, "Times New Roman", serif;
+  --font-body: "Hanken Grotesk", "Circle Sans Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* the scale: nine steps, nothing changes with the viewport, nothing is fluid; the column is the measure */
   --t-folio: .6875rem;   /* 11px  mono apparatus                                  */
@@ -154,8 +154,19 @@ body:has(.nocturne-page) .topbar, body:has(.nocturne-page) .botnav {
 
 /* The serif is narrow; Georgia is wide. The fallback is sized down so a title holds its line
    count until the real face arrives, and the swap is a change of voice, not of layout. */
-@font-face { font-family: "Instrument Serif Fallback"; src: local("Georgia"), local("Times New Roman"); size-adjust: 90%; ascent-override: 88%; }
-@font-face { font-family: "Instrument Sans Fallback"; src: local("Arial"), local("Helvetica Neue"); size-adjust: 98%; }
+/* The faces are the Circle's own files (SIL Open Font License), so the app asks no other site for them
+   and they work offline. latin-ext is fetched only when a name needs it (Papiamento, Dutch, Spanish).
+   Sorts Mill Goudy is drawn large for its size; 94% keeps the headings on the lines they were set on. */
+@font-face { font-family: "Sorts Mill Goudy"; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 94%; src: url("../assets/fonts/sorts-mill-goudy-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Sorts Mill Goudy"; font-style: normal; font-weight: 400; font-display: swap; size-adjust: 94%; src: url("../assets/fonts/sorts-mill-goudy-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Sorts Mill Goudy"; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 94%; src: url("../assets/fonts/sorts-mill-goudy-italic-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Sorts Mill Goudy"; font-style: italic; font-weight: 400; font-display: swap; size-adjust: 94%; src: url("../assets/fonts/sorts-mill-goudy-italic-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 400 600; font-display: swap; src: url("../assets/fonts/hanken-grotesk-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Hanken Grotesk"; font-style: normal; font-weight: 400 600; font-display: swap; src: url("../assets/fonts/hanken-grotesk-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("../assets/fonts/geist-mono-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 400 500; font-display: swap; src: url("../assets/fonts/geist-mono-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Circle Serif Fallback"; src: local("Georgia"), local("Times New Roman"); size-adjust: 94%; }
+@font-face { font-family: "Circle Sans Fallback"; src: local("Arial"), local("Helvetica Neue"); size-adjust: 98%; }
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-fast: 0ms; --dur-split: 0ms; --dur-water: 0ms; --dur-odo: 0ms; --dur-flip: 0ms; }
 }

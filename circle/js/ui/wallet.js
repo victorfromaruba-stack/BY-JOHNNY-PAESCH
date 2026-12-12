@@ -106,12 +106,12 @@ export function cardImage(member, { scale = 3, withQr = true } = {}) {
   }
   x.fillStyle = ink;
   // The serif, if the page has it; the sans if the pass is drawn before the fonts arrive.
-  const serif = document.fonts?.check?.('400 34px "Instrument Serif"') ? '"Instrument Serif", Georgia, serif' : '"Instrument Sans", system-ui, sans-serif';
+  const serif = document.fonts?.check?.('400 34px "Sorts Mill Goudy"') ? '"Sorts Mill Goudy", Georgia, serif' : '"Hanken Grotesk", system-ui, sans-serif';
   x.font = `400 34px ${serif}`;
   x.letterSpacing = '6px';
   x.fillText(VOCAB.wordmark, 56, 84);
   x.letterSpacing = '2px';
-  x.font = '500 22px "Instrument Sans", system-ui, sans-serif';
+  x.font = '500 22px "Hanken Grotesk", system-ui, sans-serif';
   x.globalAlpha = 0.85;
   x.fillText(tierName(member.monthlyUsd).toUpperCase(), W - 56 - x.measureText(tierName(member.monthlyUsd).toUpperCase()).width, 84);
   x.globalAlpha = 1;
@@ -124,7 +124,7 @@ export function cardImage(member, { scale = 3, withQr = true } = {}) {
   }
   x.fillText(member.name, 56, H - 132);
   x.globalAlpha = 0.8;
-  x.font = '400 24px "Instrument Sans", system-ui, sans-serif';
+  x.font = '400 24px "Hanken Grotesk", system-ui, sans-serif';
   x.fillText(`Insider since ${new Date(member.joinedAt).getFullYear()}`, 56, H - 68);
   if (member.founding) {
     const t = VOCAB.founding;

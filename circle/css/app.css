@@ -1641,7 +1641,7 @@ button.link-rule { background: none; border: 0; cursor: pointer; }
 
    The Circle is read in the hand and 390px is still the width every change is judged at. But a
    phone column on a monitor is a phone column on a monitor, and the reading measure was never
-   right even on the phone: 398px of content sets about 47 characters of Instrument Sans at 16px,
+   right even on the phone: 398px of content sets about 47 characters of Hanken Grotesk at 16px,
    where a paperback sets 65. So above this breakpoint the column grows to 560px of text — 66
    characters — and the body stops being the column and becomes the page it stands on.
 
@@ -1656,7 +1656,7 @@ button.link-rule { background: none; border: 0; cursor: pointer; }
    still win — a 608px bar out of register with the column, no sheet background, a 727px hero.
    That failure looks like the design being wrong rather than the placement being wrong. It stays
    last. The type scale, the space scale, the radii and the palette are NOT touched: 44px of
-   Instrument Serif across 560px is a masthead, and across 1100px it would not be.
+   Sorts Mill Goudy across 560px is a masthead, and across 1100px it would not be.
    ========================================================================================== */
 @media (min-width: 900px) and (min-height: 600px) {
   :root {

@@ -20,7 +20,8 @@ const APP_SHELL = [
   './js/views/catalog.js', './js/views/crews.js', './js/views/deals.js', './js/views/live.js',
   './js/views/member.js', './js/views/officer.js', './js/views/postcards.js', './js/views/public.js',
   './js/views/san.js', './js/views/eye.js',
-  './js/views/rooms.js', './assets/hero-tall.jpg'
+  './js/views/rooms.js', './assets/hero-tall.jpg',
+  './assets/fonts/hanken-grotesk-latin.woff2', './assets/fonts/sorts-mill-goudy-latin.woff2', './assets/fonts/sorts-mill-goudy-italic-latin.woff2', './assets/fonts/geist-mono-latin.woff2'
 ];
 
 self.addEventListener('install', (e) => {
