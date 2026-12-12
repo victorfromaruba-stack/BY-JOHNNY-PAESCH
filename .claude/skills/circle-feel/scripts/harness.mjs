@@ -1,5 +1,9 @@
 // Shared harness for auditing the live app. Import or copy.
-import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
+import { createRequire } from 'node:module';
+// Playwright is installed globally and the global root differs between machines, so ask each in turn.
+const { chromium } = (() => { for (const root of ['/usr/lib/node_modules/', '/opt/node22/lib/node_modules/']) {
+  try { return createRequire(root)('playwright'); } catch { /* next root */ } }
+  throw new Error('playwright is not installed globally'); })();
 import { execFileSync } from 'node:child_process';
 export const LOCAL = `export const CONFIG = { backend: 'local', supabaseUrl: '', supabaseKey: '' };`;
 export const ROUTES = ['/', '/home', '/stays', '/stays/stay_surfclub', '/cruises', '/cruises/trip_cruise_abc', '/trips/trip_japan',
@@ -69,7 +73,7 @@ export async function open({ width = 390, height = 844, role = 'admin', scale = 
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body });
     } catch { await route.abort(); }
   });
-  await p.goto('http://127.0.0.1:8899/circle/#/', { waitUntil: 'domcontentloaded' });
+  await p.goto(`http://127.0.0.1:${process.env.CIRCLE_PORT || 8899}/circle/#/`, { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => !!window.__hunto, null, { timeout: 25000 });
   await applyInsets(p);
   if (role) await p.evaluate(async (r) => {
