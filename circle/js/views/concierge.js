@@ -84,7 +84,12 @@ export function concierge({ store, go, query = {} }) {
   let lines = load(store);
   let busy = false;
 
-  const wrap = el(`<div><section class="sec"><div class="wrap">
+  // What a member most often comes to ask, as taps: each one sends its own words, as if typed.
+  const starters = stay
+    ? [`What is open at ${stay.name}?`, `Is ${stay.name} a good price right now?`, `Watch ${stay.name} for a better week`]
+    : ['What is the cheapest week on the board?', 'Is anything a good price right now?', 'Check Interval for my dates', 'Start a crew for a trip'];
+
+  const wrap = el(`<div><section class="sec"><div class="wrap ian">
       <h1>${stay ? `Ask Ian about ${escapeHtml(stay.name)}` : 'Ask Ian'}</h1>
       <p class="lede" style="margin-top:var(--s-2)">The Circle’s concierge. Ian reads the board and the places as you see them,
         and says where a figure comes from. Victor still books every room himself.</p>
@@ -136,8 +141,9 @@ export function concierge({ store, go, query = {} }) {
   const draw = () => {
     thread.innerHTML = lines.length
       ? lines.map(bubble).join('')
-      : `<p class="small muted">Ask what is cheapest when you want to go, whether a week on the board is a good price,
-          or to start a crew for a trip. Ian only says figures it can point to.</p>`;
+      : `<div class="ian-start"><p class="eyebrow">Start with one of these</p>
+          ${starters.map((q) => `<button type="button" class="index-row" data-ask="${escapeHtml(q)}"><span>${escapeHtml(q)}</span>${icon('arrowUp', { size: 16 })}</button>`).join('')}
+          <p class="small muted">Or ask in your own words. Ian only says figures it can point to.</p></div>`;
     // The board's own row inside a card, drawn by the board's own function.
     thread.querySelectorAll('[data-deal-slot]').forEach((slot) => {
       const box = slot.closest('[data-card]');
@@ -145,7 +151,7 @@ export function concierge({ store, go, query = {} }) {
       const deal = store.liveDeals().find(d => d.id === c.deal_id);
       if (deal) slot.appendChild(dealRow(deal, { store, level: 3 }));
     });
-    if (busy) thread.insertAdjacentHTML('beforeend', '<div class="msg"><span class="bubble"><b class="who">Ian</b><span class="what muted">Looking…</span></span></div>');
+    if (busy) thread.insertAdjacentHTML('beforeend', '<div class="msg" role="status"><span class="bubble"><b class="who">Ian</b><span class="what muted ian-wait">Looking at the board…</span></span></div>');
   };
   const toLatest = () => requestAnimationFrame(() => thread.lastElementChild?.scrollIntoView?.({ block: 'end', behavior: 'auto' }));
   /**
@@ -191,6 +197,8 @@ export function concierge({ store, go, query = {} }) {
   const unsaid = (l) => (err) => { l.fb = null; save(store, lines); draw(); toast(err?.message || 'That did not reach the Circle. Try again.', { kind: 'bad' }); };
 
   thread.addEventListener('click', async (e) => {
+    const ask = e.target.closest('[data-ask]');
+    if (ask) { form.querySelector('[name=body]').value = ask.dataset.ask; form.requestSubmit(); return; }
     const fbBtn = e.target.closest('[data-fb]');
     if (fbBtn) {
       const l = lines[fbBtn.dataset.i];

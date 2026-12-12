@@ -868,6 +868,17 @@ body:has(.botnav:not([hidden])) .toasts { bottom: calc(var(--h-nav) + var(--inse
 .msg .what a[target] { display: inline-block; padding: 12px 0; margin: -12px 0; }
 /* One answer from Ian, brought into view whole after it arrives: clear of the running head above and the composer below. */
 .ian-turn { display: grid; gap: 8px; scroll-margin-top: calc(var(--h-bar) + var(--inset-top) + 8px); scroll-margin-bottom: calc(var(--h-nav) + var(--inset-bottom) + 96px); }
+/* Ian's page is as tall as the screen, so the composer sits at the thumb and the first questions just above it. */
+.ian { display: flex; flex-direction: column; min-height: calc(100dvh - var(--h-bar) - var(--inset-top) - var(--h-nav) - var(--inset-bottom) - var(--s-6)); }
+.sec:has(> .ian) { padding-bottom: 0; }
+.ian .thread { flex: 1; align-content: end; }
+.ian-start { display: grid; }
+button.index-row { width: 100%; align-items: center; background: none; border: 0; border-bottom: 1px solid var(--hairline-soft); font: inherit; text-align: left; cursor: pointer; }
+.ian-start .index-row svg { color: var(--ink-3); transform: rotate(45deg); }
+.ian-start > .small { margin-top: var(--s-3); }
+.ian-wait { animation: ian-wait 1.2s var(--ease-out) infinite alternate; }
+@keyframes ian-wait { from { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .ian-wait { animation: none; } }
 .msg .when { display: block; margin-top: 3px; font-size: var(--t-folio); color: var(--ink-3); text-align: right; }
 .msg.gone .bubble { background: transparent; border: 1px dashed var(--hairline);
   color: var(--ink-3); font-style: italic; font-size: var(--t-fine); }
