@@ -821,6 +821,7 @@ body:has(.botnav:not([hidden])) .toasts { bottom: calc(var(--h-nav) + var(--inse
 .lad-v b.good { color: var(--good-text); }
 .lad-sub { display: block; margin-top: 1px; font-size: var(--t-folio); color: var(--ink-3); }
 .lad-no { color: var(--ink-3); }
+.lad-v.mine .lad-sub, .lad-v.mine .lad-no { color: var(--ink); } /* the tinted column is too dark a ground for the quiet ink */
 .lad-amt { display: block; font-size: var(--t-lede); font-weight: 600; }
 .lad-name { display: block; margin-top: 2px; font-size: var(--t-folio); color: var(--ink-2); white-space: nowrap; }
 .lad-name svg { display: none; }

@@ -16,7 +16,7 @@
   /* ink */
   --ink: #121A26;             /* Lava, hue ~215 */
   --ink-2: #5C6A6F;           /* Reef: labels, the 15% row — AA on both the ground and a panel */
-  --ink-3: #6E7D83;           /* placeholders and disabled text */
+  --ink-3: #5F6E74;           /* quiet labels, placeholders: 4.5:1 on the ground and on white */
   --on-ink: #EDF1F0;
   /* semantic — teal means points or money that moved in the member's favour, and nothing else */
   --good: #1E9FAE;
@@ -98,7 +98,7 @@
   color-scheme: dark;
   --ground: #0B1220; --surface: #131C2B; --raised: #1B2637; --well: #0F1727;
   --hairline: rgba(255,255,255,.24); --hairline-soft: rgba(255,255,255,.11);
-  --ink: #E8EEF0; --ink-2: #9AA8AD; --ink-3: #7A8A90; --on-ink: #0B1220;
+  --ink: #E8EEF0; --ink-2: #9AA8AD; --ink-3: #829298; --on-ink: #0B1220;
   --good: #4FD0DC; --good-text: #4FD0DC; --good-soft: #10343A; --on-good: #04222A;
   --flight: #F2C744; --flight-soft: #2B2A1C;
   --flag: #E8697B; --flag-soft: #33161C;
@@ -136,7 +136,7 @@ body:has(.nocturne-page) .topbar, body:has(.nocturne-page) .botnav {
   color-scheme: dark;
   --ground: #0B1220; --surface: #131C2B; --raised: #1B2637; --well: #0F1727;
   --hairline: rgba(255,255,255,.24); --hairline-soft: rgba(255,255,255,.11);
-  --ink: #E8EEF0; --ink-2: #9AA8AD; --ink-3: #7A8A90; --on-ink: #0B1220;
+  --ink: #E8EEF0; --ink-2: #9AA8AD; --ink-3: #829298; --on-ink: #0B1220;
   --good: #4FD0DC; --good-text: #4FD0DC; --good-soft: #10343A; --on-good: #04222A;
   --flight: #F2C744; --flight-soft: #2B2A1C;
   --flag: #E8697B; --flag-soft: #33161C;
