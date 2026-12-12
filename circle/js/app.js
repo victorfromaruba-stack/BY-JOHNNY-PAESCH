@@ -279,6 +279,9 @@ function render(current = router?.current) {
   }
   const paint = () => {
     disposer?.(); disposer = null;
+    // Again here: under a view transition the paint runs later than the lines above, so two quick
+    // taps (Home, then Stays) painted Home's cover flag in between and Stays kept a see-through head.
+    delete document.body.dataset.cover;
     let out;
     try { out = route.view(ctx(current)); }
     catch (err) {
