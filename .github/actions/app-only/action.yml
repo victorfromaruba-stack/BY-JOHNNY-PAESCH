@@ -1,0 +1,43 @@
+name: Publish the app, not the repository
+description: Removes the private half of the checkout before it is uploaded as the Pages artifact.
+
+# One definition, used by pages.yml AND open-weeks.yml.
+#
+# `path: "."` served the whole checkout, so victorfromaruba-stack.github.io was handing out
+# circle/watcher/interval.mjs and redweek.mjs — scraping code for two login-gated sites,
+# bot-management handling and all — circle/supabase/schema.sql, which is 196KB describing
+# every policy, function and guard the club has, and .claude/ with the internal instructions.
+#
+# Chrome flagged the site as malicious and this is the likeliest reason. To a crawler the
+# site read as a credential form on a free host, sitting beside JavaScript that injects into
+# and scrapes a third-party login page. That is the fingerprint of a phishing kit, and it is
+# a fair reading of what was actually published.
+#
+# This lived only in pages.yml until 13 Dec 2026. open-weeks.yml deploys every half hour and did
+# not have it, so each code deploy was clean for at most thirty minutes and then the scheduled
+# run published everything again. Any workflow that uploads a Pages artifact calls this first.
+#
+# Deleted from the CHECKOUT rather than by moving the publish root, so every URL that exists
+# today still resolves: the app, tools/grab.js (the Desk's bookmarklet loads it by URL at
+# officer.js:415) and tools/check-interval.ics (a subscribed calendar) are untouched. Nothing
+# removed here is fetched by the app — verified against every path it imports.
+runs:
+  using: composite
+  steps:
+    - name: Leave the private half of the repo out of the artifact
+      shell: bash
+      run: |
+        set -euo pipefail
+        rm -rf circle/watcher circle/supabase circle/scripts .claude .github
+        rm -f README.md circle/README.md
+        # google*.html is Search Console's proof that Victor owns this site. Google re-checks it
+        # periodically and silently un-verifies if it stops answering, which would cost the
+        # Safe Browsing review — so it is asserted here rather than trusted to survive a tidy-up.
+        for must in circle/index.html circle/js/app.js circle/tools/grab.js \
+                    circle/tools/check-interval.ics circle/data/open-weeks.json circle/sw.js \
+                    google98640c688d2ce245.html; do
+          test -e "$must" || { echo "::error::$must was removed and the app needs it"; exit 1; }
+        done
+        for gone in circle/watcher circle/supabase .claude; do
+          test ! -e "$gone" || { echo "::error::$gone is still in the artifact"; exit 1; }
+        done

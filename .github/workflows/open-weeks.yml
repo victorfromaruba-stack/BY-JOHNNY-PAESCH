@@ -51,6 +51,9 @@ jobs:
           sed -i "s/^const VERSION = '[^']*';/const VERSION = 'hunto-${GITHUB_SHA:0:12}';/" circle/sw.js
           grep -q "hunto-${GITHUB_SHA:0:12}" circle/sw.js
 
+      # Without this the half-hourly deploy published the watcher, the schema and .claude again.
+      - uses: ./.github/actions/app-only
+
       - uses: actions/configure-pages@v5
         with:
           enablement: true
