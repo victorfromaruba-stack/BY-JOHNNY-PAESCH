@@ -38,6 +38,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the design gate reads when the look last changed
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

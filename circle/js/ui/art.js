@@ -460,7 +460,9 @@ export function treeSvg(deg = 12, { size = 18, stroke = 'currentColor' } = {}) {
     </g></svg>`;
 }
 
-/** The four-pointed star used as the points glyph and the app mark. */
+/** The app mark: the sun half down on the west-coast horizon. It replaced a four-pointed star on
+ *  18 Dec, because that star is the stock "AI" sparkle and a blind reviewer reads it as such.
+ *  The name stays so no import moves. */
 export function starSvg({ size = 22, fill = 'currentColor' } = {}) {
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M12 1.5 14.4 9.6 22.5 12 14.4 14.4 12 22.5 9.6 14.4 1.5 12 9.6 9.6Z" fill="${fill}"/></svg>`;
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="M5 12a7 7 0 0 1 14 0Z" fill="${fill}"/><rect x="5.7" y="13.6" width="12.6" height="1.5" fill="${fill}"/><rect x="7.7" y="16.4" width="8.6" height="1.2" fill="${fill}"/><rect x="1.5" y="19.4" width="21" height="1.1" fill="${fill}"/></svg>`;
 }

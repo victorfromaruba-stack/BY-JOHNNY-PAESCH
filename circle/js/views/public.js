@@ -1,4 +1,5 @@
 // Public and entry screens: the landing page, the rules, sign-in, and the invitation.
+import { sunLine } from '../ui/sky.js';
 import { escapeHtml, html, raw, fmtUsd, fmtUsd2, fmtAfl2, fmtPoints, fmtPointsUsd, pointsUsd, fmtDay, fmtPct, initials } from '../core/util.js';
 import { VOCAB, tierName } from '../core/vocab.js';
 import { splitContribution, tierFor, projectPoints, fromPoints, seatPoints, unitPoints, pointsPerMonth, monthsToAfford } from '../core/money.js';
@@ -144,14 +145,14 @@ export function photoCredit(stay) {
     // house rule asks for the difference between a picture of the place and a picture near it.
     const a = areaPhotoFor(stay); if (!a) return null;
     return {
-      text: `${a.what} — not a photograph of the hotel. Photograph by ${a.author}, ${a.license}, via Wikimedia Commons.`,
-      html: `${escapeHtml(a.what)} &mdash; not a photograph of the hotel. Photograph by ${ext(a.page, a.author)}, ${ext(a.licenseUrl, a.license)}, via Wikimedia Commons.`,
+      text: `${a.what}; the hotel is out of frame. Photo: ${a.author}, ${a.license}, Wikimedia Commons.`,
+      html: `${escapeHtml(a.what)}; the hotel is out of frame. Photo: ${ext(a.page, a.author)}, ${ext(a.licenseUrl, a.license)}, Wikimedia Commons.`,
     };
   }
   if (c.author) {
     return {
-      text: `${c.what}. Photograph by ${c.author}, ${c.license}, via Wikimedia Commons.`,
-      html: `${escapeHtml(c.what)}. Photograph by ${ext(c.page, c.author)}, ${ext(c.licenseUrl, c.license)}, via Wikimedia Commons.`,
+      text: `${c.what}. Photo: ${c.author}, ${c.license}, Wikimedia Commons.`,
+      html: `${escapeHtml(c.what)}. Photo: ${ext(c.page, c.author)}, ${ext(c.licenseUrl, c.license)}, Wikimedia Commons.`,
     };
   }
   return {
@@ -288,7 +289,7 @@ export function landing({ store, go }) {
           <a class="btn" href="#/sign-in">I have an invitation</a>
           <a class="link-rule" href="#/rules">How the Circle works</a>
         </div>
-      <p class="hero-credit">The west coast. Every place is on this water, or ten minutes from it.</p>
+      <p class="hero-credit">The west coast. Every place is on this water, or ten minutes from it. ${escapeHtml(sunLine())}</p>
       <p class="colophon">${blind ? `<b class="num">${s.memberCap}</b> seats, by invitation` : `<b class="num">${escapeHtml(String(store.activeMembers().length))}</b> of <b class="num">${s.memberCap}</b> seats taken`} · ${(() => {
         const places = store.stays.filter(x => x.kind !== 'trip' && x.active !== false).length;
         const cruises = store.stays.filter(x => x.kind === 'trip' && x.cruise && x.active !== false).length;
@@ -298,7 +299,7 @@ export function landing({ store, go }) {
     </div></section>`));
 
   wrap.appendChild(el(`<section class="sec statement"><div class="wrap">
-      <p>This is not a business, and it is not open to the public.
+      <p>Nobody joins from the street.
         <span>Every Insider is someone Victor or Ian knows, and you are here because one of them asked you.</span></p>
     </div></section>`));
 
@@ -323,7 +324,7 @@ export function landing({ store, go }) {
     if (card.querySelector('.strip-tag')) {
       card.querySelector('.strip-tag').remove();
       const where = card.querySelector('.where');
-      if (where && !/not the hotel/.test(where.textContent || '')) where.append(' · the beach, not the hotel');
+      if (where && !/the beach by the hotel|not the hotel/.test(where.textContent || '')) where.append(' · the beach by the hotel');
     }
     hz.appendChild(card);
   }

@@ -42,7 +42,7 @@ export const VOCAB = {
   refPrefix: 'HUNTO',            // UNCHANGED on purpose — see the note at the top of this file
   circle: 'the Circle',
   member: 'Insider', members: 'Insiders',
-  points: 'points', point: 'point', glyph: '✦',
+  points: 'points', point: 'point', glyph: 'pts',
   treasurer: 'the Banker', treasurerTitle: 'Banker of the Circle',
   planner: 'Founder & Curator', comms: 'Founder & Voice of the Circle', desk: 'the Desk',
   contribution: 'contribution',

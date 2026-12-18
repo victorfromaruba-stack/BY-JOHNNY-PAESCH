@@ -9,6 +9,7 @@ import { isCruise } from './core/money.js';
 import { toast } from './ui/components.js';
 import { starSvg } from './ui/art.js';
 import { applyTheme } from './ui/theme.js';
+import { startSky } from './ui/sky.js';
 import * as pub from './views/public.js';
 import * as member from './views/member.js';
 import * as catalog from './views/catalog.js';
@@ -111,6 +112,7 @@ async function boot() {
   // The kept appearance, before anything is drawn, so a member who chose dark never sees a
   // light flash while the data loads.
   applyTheme();
+  startSky();
   // Shared to the app from the phone's share sheet (manifest share_target): the listing text
   // arrives as ?text=…&url=… on the start URL. Keep it for the paste sheet, then drop it from the
   // address so a reload does not post it twice, and land on Stays with the sheet asked for.
@@ -398,7 +400,7 @@ const RAIL_YOURS = [
   { path: '/ledger', label: 'Statement', icon: 'receipt' },
   { path: '/card', label: 'Your card', icon: 'idCard' },
   { path: '/requests', label: 'Your asks', icon: 'bookmark' },
-  { path: '/concierge', label: 'Ask Ian', icon: 'sparkles' },
+  { path: '/concierge', label: 'Ask Ian', icon: 'send' },
   { path: '/watching', label: 'Watching', icon: 'eye' },
   { path: '/pool', label: 'The pool', icon: 'droplet' },
   { path: '/rules', label: 'The rules', icon: 'scale' },

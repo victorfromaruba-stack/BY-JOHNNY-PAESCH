@@ -624,7 +624,7 @@ function moneyPair(key, label, valueUsd, s) {
     <div class="row" style="gap:8px;flex-wrap:nowrap">
       <span class="row" style="gap:4px;flex:1;min-width:0;flex-wrap:nowrap"><span class="muted">$</span>
         <input data-usd="${escapeHtml(key)}" type="number" step="1" min="0" inputmode="decimal" value="${usd.toFixed(0)}" aria-label="${escapeHtml(label)} in dollars" style="min-width:0"></span>
-      <span class="row" style="gap:4px;flex:1;min-width:0;flex-wrap:nowrap"><span class="muted">✦</span>
+      <span class="row" style="gap:4px;flex:1;min-width:0;flex-wrap:nowrap"><span class="muted">pts</span>
         <input data-pts="${escapeHtml(key)}" type="number" step="100" min="0" inputmode="numeric" value="${Math.round(usd * s.pointsPerDollar)}" aria-label="${escapeHtml(label)} in points" class="mono" style="min-width:0"></span>
     </div></div>`;
 }

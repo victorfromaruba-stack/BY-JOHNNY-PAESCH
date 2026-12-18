@@ -24,6 +24,24 @@ description: Removes the private half of the checkout before it is uploaded as t
 runs:
   using: composite
   steps:
+    # The design gate (18 Dec 2026). A change to how the Circle looks reaches members only after a
+    # fresh blind reviewer called it studio-made and the anti-slop audit scored it 90 or more.
+    # .design-gate.json records that verdict; a look-changing commit authored after blindAt (author
+    # date, so a rebase does not re-date old work) stops the publish. Commits that only touch data,
+    # the watcher or Ian pass. Needs the history: both workflows check out with fetch-depth 0.
+    - name: Design gate
+      shell: bash
+      run: |
+        set -euo pipefail
+        f=.design-gate.json
+        test -f "$f" || { echo "::error::$f is missing: no blind verdict on record"; exit 1; }
+        score=$(jq -r '.auditScore' "$f"); verdict=$(jq -r '.blindVerdict' "$f"); at=$(jq -r '.blindAt' "$f")
+        last=$(git log -1 --format=%aI -- circle/css circle/index.html circle/js/ui circle/js/views || true)
+        echo "audit $score, blind $verdict at $at, last look change ${last:-none}"
+        [ "$score" -ge 90 ] || { echo "::error::audit score $score is under 90"; exit 1; }
+        [ "$verdict" = "studio" ] || { echo "::error::blind verdict is '$verdict', not studio"; exit 1; }
+        if [ -n "$last" ] && [ "$(date -d "$last" +%s)" -gt "$(date -d "$at" +%s)" ]; then
+          echo "::error::the look changed at $last, after the last blind verdict ($at): run the blind test again"; exit 1; fi
     - name: Leave the private half of the repo out of the artifact
       shell: bash
       run: |

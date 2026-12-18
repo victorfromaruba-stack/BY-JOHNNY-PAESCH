@@ -78,9 +78,9 @@ export function cardImage(member, { scale = 3, withQr = true } = {}) {
   const c = document.createElement('canvas');
   c.width = W * (scale / 3); c.height = H * (scale / 3);
   const x = c.getContext('2d');
-  const finish = { 100: ['#E9EEEE', '#121A26', 'rgba(18,26,38,.16)'],
+  const finish = { 100: ['#E4E3DA', '#1C2629', 'rgba(28,38,41,.16)'],
                    150: ['#8E9AA0', '#F3F6F6', 'rgba(255,255,255,.22)'],
-                   200: ['#131B27', '#E4B41F', 'rgba(228,180,31,.26)'] }[member.monthlyUsd] || ['#E9EEEE', '#121A26', 'rgba(18,26,38,.16)'];
+                   200: ['#1C2629', '#C19F2C', 'rgba(193,159,44,.28)'] }[member.monthlyUsd] || ['#E4E3DA', '#1C2629', 'rgba(28,38,41,.16)'];
   const [bg, ink, line] = finish;
   const k = c.width / W;
   x.save(); x.scale(k, k);

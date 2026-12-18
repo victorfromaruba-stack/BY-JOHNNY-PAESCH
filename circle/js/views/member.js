@@ -26,7 +26,7 @@ const chevron = () => icon('chevronRight', { size: 18, cls: 'ico-muted' });
  *  so it takes raw text — a points figure, a dollar amount, a percentage, a comma-grouped count.
  *  Small counts and years are left alone: "7 nights" and "2026" are read, not tabulated. */
 const figs = (text) => escapeHtml(String(text ?? ''))
-  .replace(/✦\s?\d[\d,]*|\$\d[\d,]*(?:\.\d+)?|\d+(?:\.\d+)?%|\b\d{1,3}(?:,\d{3})+\b/g, (m) => `<b class="num">${m}</b>`);
+  .replace(/\d[\d,]* pts|\$\d[\d,]*(?:\.\d+)?|\d+(?:\.\d+)?%|\b\d{1,3}(?:,\d{3})+\b/g, (m) => `<b class="num">${m}</b>`);
 const num = (text) => `<b class="num">${escapeHtml(String(text ?? ''))}</b>`;
 
 export function home({ store, go, refresh }) {
@@ -99,11 +99,9 @@ export function home({ store, go, refresh }) {
   wrap.querySelector('#masthead').innerHTML = plateSrc
     ? `<figure class="cover-plate">
         <img src="${escapeHtml(plateSrc)}" alt="${escapeHtml(plateArea ? `${plateArea.area}, the beach at ${plateStay.name}` : plateStay.name)}"${plateCredit ? ` title="${escapeHtml(plateCredit.text)}"` : ''} fetchpriority="high" decoding="async">
-        <figcaption class="on">
-          <b class="plate-fig num" id="avail">0</b>
-          <span class="plate-sub" id="avail-usd"></span>
-        </figcaption>
       </figure>
+      <p class="plate-bal"><b class="plate-fig num" id="avail">0</b>
+        <span class="plate-sub" id="avail-usd"></span></p>
       <p class="eyebrow plate-kicker">${welcome}</p>
       <h1 class="plate-deck">${head.h1Html || escapeHtml(head.h1)}</h1>
       <div class="row no-print plate-acts">${head.cta}</div>
@@ -141,10 +139,12 @@ export function home({ store, go, refresh }) {
       </div>
     </div>`);
   body.appendChild(top);
-  countUp(wrap.querySelector('#avail'), lt.available, { format: (n) => `✦ ${Math.round(n).toLocaleString('en-US')}` });
+  countUp(wrap.querySelector('#avail'), lt.available, { format: (n) => `${Math.round(n).toLocaleString('en-US')}${plateSrc ? '' : ' pts'}` });
   // On the plate the sub-line sits on its own row under the figure, so it opens with the
   // dollar amount; in the old inline dateline it follows the figure and needs the separator.
-  wrap.querySelector('#avail-usd').textContent = `${plateSrc ? '' : '· '}${pointsUsd(lt.available, s.pointsPerDollar)} of hotel${lt.committed ? ` · ${fmtPoints(lt.committed)} committed` : ''}`;
+  wrap.querySelector('#avail-usd').textContent = plateSrc
+    ? `points to spend · ${pointsUsd(lt.available, s.pointsPerDollar)} of hotel`
+    : `· ${pointsUsd(lt.available, s.pointsPerDollar)} of hotel${lt.committed ? ` · ${fmtPoints(lt.committed)} committed` : ''}`;
   {
     const total = Math.max(1, lt.available + lt.committed);
     top.querySelector('#balbar').innerHTML = `
@@ -152,7 +152,7 @@ export function home({ store, go, refresh }) {
         <span class="b-avail" style="width:${(lt.available / total) * 100}%"></span>
         <span class="b-held" style="width:${(lt.committed / total) * 100}%"></span>
       </div>
-      <div class="split-legend"><span><i style="background:var(--good)"></i>Available <b>${escapeHtml(fmtPoints(lt.available))}</b></span>
+      <div class="split-legend">${plateSrc ? '' : `<span><i style="background:var(--good)"></i>Available <b>${escapeHtml(fmtPoints(lt.available))}</b></span>`}
       ${lt.committed ? `<span><i style="background:var(--flight)"></i>Committed <b>${escapeHtml(fmtPoints(lt.committed))}</b></span>` : ''}</div>`;
   }
 

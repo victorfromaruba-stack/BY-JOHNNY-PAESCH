@@ -104,8 +104,8 @@ export function toCsv(rows, columns) {
 
 // ---- The Inner Hotel Circle formatting: every number is printed with its unit, and points
 // always carry the dollar behind them. 100 points = $1.00.
-export const fmtPoints = (n) => `✦ ${intFmt.format(Math.round(Number(n) || 0))}`;
-export const fmtPointsUsd = (n, ppd = 100) => `✦ ${intFmt.format(Math.round(Number(n) || 0))} (${usdFmtCents.format((Number(n) || 0) / ppd)})`;
+export const fmtPoints = (n) => `${intFmt.format(Math.round(Number(n) || 0))} pts`;
+export const fmtPointsUsd = (n, ppd = 100) => `${intFmt.format(Math.round(Number(n) || 0))} pts (${usdFmtCents.format((Number(n) || 0) / ppd)})`;
 export const pointsUsd = (n, ppd = 100) => usdFmtCents.format((Number(n) || 0) / ppd);
 export const fmtUsd2 = (n) => usdFmtCents.format(Number(n) || 0);
 /** Aruban florin, written the local way: Afl. 268,50 — dollars converted at the peg. */

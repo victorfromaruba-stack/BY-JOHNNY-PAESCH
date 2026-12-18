@@ -16,7 +16,7 @@ const APP_SHELL = [
   './js/core/supabase-store.js', './js/core/util.js', './js/core/vocab.js', './js/core/window.js', './js/data/listing-paste.js',
   './js/data/places.js', './js/data/seed.js', './js/data/stays.js', './js/data/vakaymood.js',
   './js/ui/art.js', './js/ui/charts.js', './js/ui/components.js', './js/ui/icons.js', './js/ui/install.js',
-  './js/ui/pieces.js', './js/ui/qr.js', './js/ui/qrcode.js', './js/ui/theme.js', './js/ui/wallet.js',
+  './js/ui/pieces.js', './js/ui/qr.js', './js/ui/qrcode.js', './js/ui/sky.js', './js/ui/theme.js', './js/ui/wallet.js',
   './js/views/catalog.js', './js/views/crews.js', './js/views/deals.js', './js/views/live.js',
   './js/views/member.js', './js/views/officer.js', './js/views/postcards.js', './js/views/public.js',
   './js/views/san.js', './js/views/eye.js',

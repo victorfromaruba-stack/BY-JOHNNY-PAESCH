@@ -83,10 +83,11 @@ function lastSeenOf(list) {
  * carries a time there is no date to print, so none is printed.
  */
 function datelineOf(res, open, seen) {
-  const time = seen ? seen.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+  const time = seen ? seen.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase() : '';
   const day = seen ? seen.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
-  const edition = seen ? `Edition of ${escapeHtml(day)} · <span class="stamp">${escapeHtml(time)}</span> · ` : '';
-  return `${edition}<b class="num">${open}</b> open${res.error ? ' · what the Desk has posted' : ''}`;
+  // The count is already in the eyebrow above, so this line only says how fresh the board is.
+  const edition = seen ? `Updated ${escapeHtml(day)}, ${escapeHtml(time)}.` : `<b class="num">${open}</b> open.`;
+  return `${edition}${res.error ? ' What the Desk has posted.' : ''}`;
 }
 
 /** The sentence under the dateline when this phone could not reach VakayMood; '' otherwise. */
@@ -151,7 +152,7 @@ export function stays({ store, go, query = {} }) {
         <p class="eyebrow">The board · <span class="num" id="count">…</span></p>
         <h1 id="board-h">What is <em class="ac">open</em>.</h1>
         <p class="open-num"><b class="num" id="open-fig">…</b><span id="open-unit"></span></p>
-        <p class="dateline" id="board-line">Interval first, then the owners’ weeks; each group cheapest a night first, and what was seen lately above what was not. <span id="asof">Looking at what owners have open…</span></p>
+        <p class="dateline" id="board-line">Cheapest a night first. <span id="asof">Looking at what owners have open…</span></p>
         <div class="board-none" id="board-none" hidden></div>
         <p class="stamp" id="board-check" hidden></p>
         <button type="button" class="link-rule no-print" id="tell-board">Send this to the group</button>
@@ -490,7 +491,7 @@ function plateIndex(stays) {
         <span class="shot"></span>
         <span class="pn">${escapeHtml(st.name)}</span>
         <span class="pa">${escapeHtml(st.area)}${st.house ? ' · where we stay' : ''}</span>
-        ${area ? '<span class="pnote">the beach, not the hotel</span>' : ''}
+        ${area ? '<span class="pnote">the beach by the hotel</span>' : ''}
       </a>`);
     const shot = a.querySelector('.shot');
     if (src) {

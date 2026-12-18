@@ -5,32 +5,34 @@
 :root {
   color-scheme: light;
   /* ground & surfaces — a panel is a ruled, transparent block on the ground; the white surface is for the sheet, the tab bar and a boxed form */
-  --ground: #F2F5F4;          /* Salt: cool blue-grey, never bone; close to paper, so the rules carry the structure */
-  --surface: #FFFFFF;
-  --raised: #E9EEED;          /* a tint below the ground: hover, the quoted block, a pressed row */
-  --well: #DEE5E4;
+  --ground: #EEEDE6;          /* Stone: Wada 160's sulphine and umber cooled by its Medici blue; close to paper, so the rules carry the structure */
+  --surface: #FAF9F5;
+  --raised: #E4E3DA;          /* a tint below the ground: hover, the quoted block, a pressed row */
+  --well: #D9D8CC;
   /* three rule weights: the hairline closes a list and underlines a running head; the soft one
      runs between rows inside a list; the heavy one is 2px of ink, once per page, under the masthead */
-  --hairline: #A9B6B3;
-  --hairline-soft: #CAD3D1;
+  --hairline: #A9A799;
+  --hairline-soft: #CECCBF;
   /* ink */
-  --ink: #121A26;             /* Lava, hue ~215 */
-  --ink-2: #5C6A6F;           /* Reef: labels, the 15% row — AA on both the ground and a panel */
-  --ink-3: #5F6E74;           /* quiet labels, placeholders: 4.5:1 on the ground and on white */
-  --on-ink: #EDF1F0;
-  /* semantic — teal means points or money that moved in the member's favour, and nothing else */
-  --good: #1E9FAE;
-  --good-text: #136D78;       /* links and figures: teal is a fill; as text it darkens */
-  --good-soft: #DDF2F4;
-  --on-good: #04222A;   /* text on a teal fill, in both themes */
-  --flight: #E4B41F;          /* fills only, always ink text on top */
-  --flight-soft: #F7ECC4;
+  --ink: #1C2629;             /* Medici ink: Wada 160's Dark Medici Blue taken down to 13:1 */
+  --ink-2: #4C5E62;           /* Reef: labels, the 15% row — AA on both the ground and a panel */
+  --ink-3: #56676A;           /* quiet labels, placeholders: 4.5:1 on the ground and on white */
+  --on-ink: #F4F2EC;
+  /* semantic — Medici blue (Wada 160) means points or money that moved in the member's favour, and nothing else */
+  --good: #547076;             /* Dark Medici Blue, Wada 160 */
+  --good-text: #40585D;       /* links and figures: as text it darkens */
+  --good-soft: #DCE4E2;
+  --on-good: #FFFFFF;   /* text on the blue fill (5.3:1); the dark set flips it */
+  --flight: #C19F2C;          /* Sulphine Yellow, Wada 160: fills only, always ink text on top (6:1) */
+  --flight-soft: #EFE4BE;
   --flag: #C8102E;            /* returned / declined / expired only, always with a sentence */
   --flag-soft: #F8E1E5;
-  --out: #121A26;             /* points out: ink */
-  --share: #B7C2C4;           /* the Circle's share segment */
+  --out: #1C2629;             /* points out: ink */
+  --share: #B9B4A4;           /* the Circle's share segment */
   /* text on a photograph, and the scrim under it — the same in both themes, because the photo does not change */
-  --on-photo: #F3F6F6; --scrim: rgba(11,18,32,.74); --scrim-soft: rgba(11,18,32,.28);
+  --on-photo: #F4F2EC; --scrim: rgba(20,26,27,.72); --scrim-soft: rgba(20,26,27,.28);
+  /* the one accent: Pale Raw Umber, Wada 160. The sun on the running head, the masthead rule. Nothing else. */
+  --umber: #71502F;
   /* A drawing on paper stays on paper in either theme: a plan composited onto white would
      otherwise sit in a white box on a dark page, or bleed into a light one. */
   --paper: #FFFFFF;
@@ -48,21 +50,25 @@
   --metal-150: #C2CCD4;       /* Fofoti — slate bone, Eagle Beach at dusk */
   --metal-200: var(--gilt);
   /* card finishes */
-  --card-100: #E9EEEE; --card-100-etch: #121A26; --card-100-line: rgba(18,26,38,.16);
+  --card-100: #E4E3DA; --card-100-etch: #1C2629; --card-100-line: rgba(28,38,41,.16);
   --card-150: #8E9AA0; --card-150-etch: #F3F6F6; --card-150-line: rgba(255,255,255,.22);
-  --card-200: #131B27; --card-200-etch: #E4B41F; --card-200-line: rgba(228,180,31,.26);
+  --card-200: #1C2629; --card-200-etch: #C19F2C; --card-200-line: rgba(193,159,44,.28);
   /* charts: documented categorical slots, validated all-pairs on --surface in both themes.
      Every chart also ships direct labels and a table view (contrast relief). */
-  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-dim: #B7C2C4;
-  --chart-grid: #DDE4E3; --chart-axis: #C9D2D0; --ring-track: #DDE4E3; --ring-fill: #1E9FAE; --surface-1: #FFFFFF;
+  --series-1: #547076; --series-2: #C19F2C; --series-3: #71502F; --series-dim: #B9B4A4;
+  --chart-grid: #DEDCD1; --chart-axis: #C9C6B8; --ring-track: #DEDCD1; --ring-fill: #547076; --surface-1: #FAF9F5;
   /* type — two registers and one apparatus face. The serif is for what is said (titles, the one
      italic word); the sans is for what is read and pressed; the mono is for every figure and
      every piece of apparatus: eyebrows, stamps, folios, datelines, table heads, nav labels. */
   --font-display: "Sorts Mill Goudy", "Circle Serif Fallback", Georgia, "Times New Roman", serif;
   --font-body: "Hanken Grotesk", "Circle Sans Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* labels (eyebrows, table heads, field names, the rail) are set in the sans, sentence case: small mono capitals
+     over every section read as a template (blind review, 18 Dec). Mono is for figures only. */
+  --font-label: var(--font-body);
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* the scale: nine steps, nothing changes with the viewport, nothing is fluid; the column is the measure */
   --t-folio: .6875rem;   /* 11px  mono apparatus                                  */
+  --t-label: .8125rem;   /* 13px  labels, sentence case, 500                       */
   --t-fine: .8125rem;    /* 13px  meta, sub-lines, captions                        */
   --t-small: .875rem;    /* 14px  secondary text, buttons                          */
   --t-body: 1rem;        /* 16px  reading                                          */
@@ -96,22 +102,22 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
   color-scheme: dark;
-  --ground: #0B1220; --surface: #131C2B; --raised: #1B2637; --well: #0F1727;
-  --hairline: rgba(255,255,255,.24); --hairline-soft: rgba(255,255,255,.11);
-  --ink: #E8EEF0; --ink-2: #9AA8AD; --ink-3: #829298; --on-ink: #0B1220;
-  --good: #4FD0DC; --good-text: #4FD0DC; --good-soft: #10343A; --on-good: #04222A;
-  --flight: #F2C744; --flight-soft: #2B2A1C;
+  --ground: #141A1B; --surface: #1C2425; --raised: #252F30; --well: #101516;
+  --hairline: rgba(236,233,225,.24); --hairline-soft: rgba(236,233,225,.11);
+  --ink: #ECE9E1; --ink-2: #A7B1AF; --ink-3: #95A09E; --on-ink: #141A1B;
+  --good: #9DBDC1; --good-text: #9DBDC1; --good-soft: #23383B; --on-good: #0E1718;
+  --flight: #D6B54A; --flight-soft: #312B17;
   --flag: #E8697B; --flag-soft: #33161C;
-  --out: #E8EEF0; --share: #3B4753;
-  --on-photo: #F3F6F6; --scrim: rgba(11,18,32,.74); --scrim-soft: rgba(11,18,32,.28);
+  --out: #ECE9E1; --share: #3E4644;
+  --on-photo: #F4F2EC; --scrim: rgba(20,26,27,.72); --scrim-soft: rgba(20,26,27,.28); --umber: #C49A6C;
   /* A drawing on paper stays on paper in either theme: a plan composited onto white would
      otherwise sit in a white box on a dark page, or bleed into a light one. */
   --paper: #FFFFFF;
-  --card-100: #1B2637; --card-100-etch: #E8EEF0; --card-100-line: rgba(255,255,255,.14);
-  --card-150: #8E9AA0; --card-150-etch: #0B1220; --card-150-line: rgba(0,0,0,.24);
-  --card-200: #0E1622; --card-200-etch: #F2C744; --card-200-line: rgba(242,199,68,.28);
-  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-dim: #3B4753;
-  --chart-grid: #1B2637; --chart-axis: #2A3648; --ring-track: #1B2637; --ring-fill: #4FD0DC; --surface-1: #131C2B;
+  --card-100: #252F30; --card-100-etch: #ECE9E1; --card-100-line: rgba(255,255,255,.14);
+  --card-150: #8E9AA0; --card-150-etch: #141A1B; --card-150-line: rgba(0,0,0,.24);
+  --card-200: #101516; --card-200-etch: #D6B54A; --card-200-line: rgba(214,181,74,.28);
+  --series-1: #9DBDC1; --series-2: #D6B54A; --series-3: #C49A6C; --series-dim: #3E4644;
+  --chart-grid: #252F30; --chart-axis: #34403F; --ring-track: #252F30; --ring-fill: #9DBDC1; --surface-1: #1C2425;
   }
 }
 /* The running head and the tab bar are siblings of <main>, not children of it, so the one screen
@@ -134,22 +140,22 @@
 html:has(.nocturne-page),
 body:has(.nocturne-page) .topbar, body:has(.nocturne-page) .botnav {
   color-scheme: dark;
-  --ground: #0B1220; --surface: #131C2B; --raised: #1B2637; --well: #0F1727;
-  --hairline: rgba(255,255,255,.24); --hairline-soft: rgba(255,255,255,.11);
-  --ink: #E8EEF0; --ink-2: #9AA8AD; --ink-3: #829298; --on-ink: #0B1220;
-  --good: #4FD0DC; --good-text: #4FD0DC; --good-soft: #10343A; --on-good: #04222A;
-  --flight: #F2C744; --flight-soft: #2B2A1C;
+  --ground: #141A1B; --surface: #1C2425; --raised: #252F30; --well: #101516;
+  --hairline: rgba(236,233,225,.24); --hairline-soft: rgba(236,233,225,.11);
+  --ink: #ECE9E1; --ink-2: #A7B1AF; --ink-3: #95A09E; --on-ink: #141A1B;
+  --good: #9DBDC1; --good-text: #9DBDC1; --good-soft: #23383B; --on-good: #0E1718;
+  --flight: #D6B54A; --flight-soft: #312B17;
   --flag: #E8697B; --flag-soft: #33161C;
-  --out: #E8EEF0; --share: #3B4753;
-  --on-photo: #F3F6F6; --scrim: rgba(11,18,32,.74); --scrim-soft: rgba(11,18,32,.28);
+  --out: #ECE9E1; --share: #3E4644;
+  --on-photo: #F4F2EC; --scrim: rgba(20,26,27,.72); --scrim-soft: rgba(20,26,27,.28); --umber: #C49A6C;
   /* A drawing on paper stays on paper in either theme: a plan composited onto white would
      otherwise sit in a white box on a dark page, or bleed into a light one. */
   --paper: #FFFFFF;
-  --card-100: #1B2637; --card-100-etch: #E8EEF0; --card-100-line: rgba(255,255,255,.14);
-  --card-150: #8E9AA0; --card-150-etch: #0B1220; --card-150-line: rgba(0,0,0,.24);
-  --card-200: #0E1622; --card-200-etch: #F2C744; --card-200-line: rgba(242,199,68,.28);
-  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-dim: #3B4753;
-  --chart-grid: #1B2637; --chart-axis: #2A3648; --ring-track: #1B2637; --ring-fill: #4FD0DC; --surface-1: #131C2B;
+  --card-100: #252F30; --card-100-etch: #ECE9E1; --card-100-line: rgba(255,255,255,.14);
+  --card-150: #8E9AA0; --card-150-etch: #141A1B; --card-150-line: rgba(0,0,0,.24);
+  --card-200: #101516; --card-200-etch: #D6B54A; --card-200-line: rgba(214,181,74,.28);
+  --series-1: #9DBDC1; --series-2: #D6B54A; --series-3: #C49A6C; --series-dim: #3E4644;
+  --chart-grid: #252F30; --chart-axis: #34403F; --ring-track: #252F30; --ring-fill: #9DBDC1; --surface-1: #1C2425;
 }
 
 /* The serif is narrow; Georgia is wide. The fallback is sized down so a title holds its line

@@ -355,7 +355,7 @@ function boardGroup(stay, store, shared = '') {
   const credit = photoCredit(stay);
   if (src) {
     shot.innerHTML = `<img src="${escapeHtml(src)}" alt="${escapeHtml(area ? `${area.area}, the beach at ${stay.name}` : stay.name)}"${credit ? ` title="${escapeHtml(credit.text)}"` : ''} loading="lazy" decoding="async">`
-      + (area ? '<span class="bg-note">the beach, not the hotel</span>' : '');
+      + (area ? '<span class="bg-note">the beach by the hotel</span>' : '');
   } else {
     shot.appendChild(stayStrip(stay));
   }
